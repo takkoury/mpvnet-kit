@@ -212,4 +212,4 @@ python -B dev-tools/prepare-release.py --source C:/Temp/mpvnet-kit-trial/package
 
 正式发行应从已确认、干净的源码提交生成新包，记录源码提交、EXE、内嵌包和 manifest 的摘要。核对内嵌文件与白名单源码、上游附件的字节对应关系。README 与 Release 正文经用户确认后再生成正式发行件。
 
-发行授权后，在确认的源码提交创建 Tag，使用完整 EXE 与 `SHA256SUMS.txt` 作为附件，保留旧发行及恢复资料。
+发行授权后，在确认的源码提交创建 Tag。GitHub Release 只上传完整离线安装 EXE 和便携 ZIP。上传后，将 GitHub 显示的两份附件的 SHA-256 分别与本地构建摘要比对，并将核对结果保存在发行记录中。保留旧发行及恢复资料。

@@ -1,6 +1,6 @@
 # 标准安装指南
 
-本页适用于首页显示“安装 mpv.net”和“标准安装”的 Windows x64 试用包。它给当前 Windows 用户安装一份独立的播放器。想把程序和配置放在一起、随文件夹移动，可以选择[便携安装](portable-installation.md)。如果想保留已有的 mpv.net，请看[给现有播放器加装套件](addon-installation.md)。如果正在使用旧版套件，请先看[旧版接续指南](legacy-installation.md)。
+本页适用于首页显示“安装 mpv.net”和“标准安装”的 Windows x64 安装包。它给当前 Windows 用户安装一份独立的播放器。想把程序和配置放在一起、随文件夹移动，可以选择[便携安装](portable-installation.md)。如果想保留已有的 mpv.net，请看[给现有播放器加装套件](addon-installation.md)。如果正在使用旧版套件，请先看[旧版接续指南](legacy-installation.md)。
 
 ## 初次安装
 

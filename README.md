@@ -4,7 +4,7 @@
 
 基于 mpv.net 和 ModernZ，对大量操作逻辑与反馈重新设计，开发大量实用功能。
 
-当前公开版本为 **0.7.0**，见 [Releases](https://github.com/takkoury/mpvnet-kit/releases)。
+当前公开版本为 **0.8.0**，见 [Releases](https://github.com/takkoury/mpvnet-kit/releases)。
 
 当前验证的基线为 mpv.net 7.1.2 / libmpv 0.41。版本变化见[变更记录](CHANGELOG.md)。
 
@@ -19,14 +19,14 @@
 - **各种特色实用功能**：
     - **快速截取分享**：支持源 PNG 截图，以及按起止时间导出 MP4、WebP 或 GIF；结果可复制到剪贴板，输出按媒体标题整理。
     - **字幕调整模式**：支持快速调整延迟、位置和大小；支持快速复制当前字幕文本、按字幕时间定位。
-    - **兼容网页调起**：可配合用户自行配置的 [External Player](https://greasyfork.org/zh-CN/scripts/518677-external-player)、[URL Scheme Handler](https://github.com/LuckyPuppy514/url-scheme-handler)，从浏览器调用 mpv.net。
-    - **Bilibili 弹幕接入**：随包提供基于 [MPV-Play-BiliBili-Comments](https://github.com/itKelis/MPV-Play-BiliBili-Comments) 的兼容脚本及控制配置，无需重复安装原版；准备 Python 后，可在弹幕数据可用时加载、显示与调整弹幕。
+    - **网络播放增强**：支持网络视频与直播的播放；支持从网页与播放器之间的互相接续观看，观看网络视频时，支持切换清晰度、音轨语言。
+    - **Bilibili 弹幕接入**：打开 Bilibili 视频时，支持显示原视频弹幕。
 - **独立播放列表窗口**：播放列表以独立侧窗展示，跟随主窗口位置，支持搜索、拖动排序、追加文件和双击切换；右键菜单集中常用文件与队列操作。可自动补充同目录的同类媒体，也可设置启动时打开侧窗。
 - **轻量文件组织**：支持音视频混排，打开或追加文件夹时可选择包含子文件夹；可载入 M3U／M3U8，也可将当前列表保存为 M3U8。图片可通过默认关闭的选项纳入列表。
 - **常用设置集中管理**：从右键「工具与设置 → 常用设置…」调整字幕、声音、窗口、控制栏、解码、输出路径和快捷键。支持跨分类搜索、按页草稿、保存、撤销和恢复默认。
 - **统一的界面与中文提示**：播放列表、安装器、媒体信息、右键菜单和屏幕内选择列表采用统一样式；常用设置提前在后台准备，减少打开等待。
 - **字幕与控制栏预览**：字幕语言用列表排序，字体可搜索并查看示例，位置和缩放通过滑块调整；控制栏在设置窗口内实时预览，无需回到视频窗口手动呼出。
-- **安装、更新与还原**：图形安装器自动识别配置目录，更新前备份相关文件，并提供还原入口；遇到文件冲突时停止，不自动合并个人修改。
+- **安装、更新与还原**：标准安装、便携安装和加装都可以单独管理组件。更新时备份有变化的文件，移除加装内容时恢复首次加装前的原件。
 
 具体按钮、快捷键和使用条件见[功能与操作指南](docs/features.md)。
 
@@ -84,22 +84,25 @@
 
 ## 安装与更新
 
-以下步骤适用于公开发行的 v0.7.0。当前开发版使用 Inno Setup 标准向导，可选择安装目录和组件，操作见[安装指南](docs/installation.md#3-图形安装)。
+从 [Releases](https://github.com/takkoury/mpvnet-kit/releases) 下载完整安装包（EXE）或便携版（ZIP）。
 
-从 [Releases](https://github.com/takkoury/mpvnet-kit/releases) 下载 Windows x64 离线安装程序 `mpvnet-kit-0.7.0.exe`。它随附 mpv.net 官方原版 7.1.2.0 portable 和同一份 mpvnet-kit。退出播放器，双击 EXE 打开安装窗口。
+- **[标准安装](docs/standard-installation.md)**　直接点「安装」。安装完成后，可点「打开系统设置…」，在 Windows 中将 mpvnet-kit 设为默认播放器。
+- **[已有 mpv.net](docs/addon-installation.md)**　点「给已有播放器加装套件…」，选择平时使用的 `mpvnet.exe`，核对配置目录后加装。移除套件时会恢复加装前的原件。
+- **[便携版](docs/portable-installation.md)**　将 ZIP 完整解压到空文件夹，打开其中的 `mpvnet-kit` 文件夹，双击 `mpvnet.exe`。也可以运行安装包，点「便携安装…」自选组件。移动时请带上整个文件夹。
 
-- **已有 mpv.net**　核对窗口识别的播放器，或点「已有…」选择平时使用的 `mpvnet.exe`。安装器检查播放器与播放核心是否兼容，显示实际配置目录。确认后安装或更新套件，保留个人配置，更新前自动备份。
-- **首次安装**　点「新装…」选择空文件夹。安装器校验随包的官方播放器并安装套件。完成后双击所选目录的 `Play.cmd` 启动。
-- **还原配置**　再次运行同一 EXE，选择已安装的播放器，按窗口提示撤销安装或还原最近一次更新。
+**从 0.7.0 升级**　选择「给已有播放器加装套件…」。如果以前用 `Play.cmd` 启动，请打开同目录下的 `player` 文件夹，选择 `mpvnet.exe`。详见[旧版接续指南](docs/legacy-installation.md)。
 
 详细步骤和冲突处理见[安装指南](docs/installation.md)。
 
 ### 特色功能推荐组件
 
-- [FFmpeg](https://www.ffmpeg.org/download.html)：用于片段导出。
-- [Python](https://www.python.org/downloads/windows/)：用于弹幕转换。
-- 网页视频调起：按 [External Player](https://greasyfork.org/zh-CN/scripts/518677-external-player) 和 [URL Scheme Handler](https://github.com/LuckyPuppy514/url-scheme-handler) 的说明配置，将播放器路径指向自己的 `mpvnet.exe`。
+以下工具已经随安装器提供，安装后也可在「管理组件」中添加或移除。
 
+- [FFmpeg](https://www.ffmpeg.org/download.html) 用于片段导出和字幕行提取。
+- [Python](https://www.python.org/downloads/windows/) 用于弹幕转换。
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) 和 [Deno](https://deno.com/) 用于网络视频解析。
+
+要从网页调起播放器，请勾选「从网页打开 mpv.net」，选择站点。安装完成后点「查看步骤…」，按提示在浏览器中安装扩展并导入脚本。
 
 ## 文档导航
 
@@ -120,7 +123,7 @@
 - [x] **自动检查更新**：自动或手动检查正式版本，提示后由用户下载和安装
 - [x] **完整播放器发行包**：一个离线安装程序支持已有播放器更新和新装
 - [ ] （学习中，暂缓）评估视听体验的增强方案
-- [x] **网络播放扩展**（开发版）：支持分享链接与网页续看、片单连播、在线清晰度与配音切换、断流续播和直播重进。私人媒体源暂缓。操作见[网络播放指南](docs/features.md#9-网络播放)。
+- [x] **网络播放扩展**：支持分享链接与网页续看、片单连播、在线清晰度与配音切换、断流续播和直播重进等等多项功能。详见[网络播放指南](docs/features.md#9-网络播放)。
 - [ ] 增强弹幕相关功能
 - [ ] 统一所有区域和界面的视觉设计语言
 - [ ] 丰富播放器可配置性、多语言支持、更多外观美化……
@@ -135,6 +138,6 @@
 - [Anime4K](https://github.com/bloc97/Anime4K)：画面增强所用的 shader。
 - [MPV-Play-BiliBili-Comments](https://github.com/itKelis/MPV-Play-BiliBili-Comments)：弹幕加载与转换组件的来源。
 
-可选功能还使用 [External Player](https://greasyfork.org/zh-CN/scripts/518677-external-player)、[URL Scheme Handler](https://github.com/LuckyPuppy514/url-scheme-handler)、[FFmpeg](https://www.ffmpeg.org/) 和 [Python](https://www.python.org/)，这些外部组件由用户自行准备。
+可选功能还使用 [External Player](https://greasyfork.org/zh-CN/scripts/518677-external-player)、[URL Scheme Handler](https://github.com/LuckyPuppy514/url-scheme-handler)、[FFmpeg](https://www.ffmpeg.org/)、[Python](https://www.python.org/)、[yt-dlp](https://github.com/yt-dlp/yt-dlp) 和 [Deno](https://deno.com/)。
 
 独立自有代码、配置和文档采用 [MIT](LICENSE)；第三方组件及其派生修改分别遵循各自许可。完整来源、归属和许可范围见[组件许可](LICENSES.md)。

@@ -9,7 +9,8 @@
 | thumbfast | [MPL-2.0](licenses/thumbfast/LICENSE)及[来源](licenses/thumbfast/NOTICE.md) |
 | Anime4K shader | 六份为 [MIT](licenses/anime4k/LICENSE)，两份 AutoDownscalePre 为 [Unlicense](licenses/anime4k/UNLICENSE)；文件头与[固定来源](licenses/anime4k/SOURCE.md)保留 |
 | Bilibili 弹幕兼容组件 | 原[GPL许可证](config/scripts/bilibiliAssert/LICENSE)及文件头归属保留；本地兼容改动见源码 |
-| 含影视画面的界面演示图片 | `assets/screenshots/overview.png`、`assets/screenshots/controls.png`、`assets/screenshots/playlist.png`、`assets/screenshots/subtitle.png`、`assets/screenshots/capture.webp` 包含 Ruri no Houseki 影视画面，源媒体权利归原权利人。这些图片不在本项目 MIT 适用清单内 |
+| 网络播放主界面 `assets/screenshots/overview.png` | 展示 [Pastel＊Palettes「TITLE IDOL」动画 MV](https://www.bilibili.com/video/BV1y34y1z7uu/) 的播放画面及 B 站弹幕。画面与弹幕归各自权利人所有，不在本项目 MIT 适用清单内 |
+| 含影视画面的界面演示图片 | `assets/screenshots/controls.png`、`assets/screenshots/playlist.png`、`assets/screenshots/subtitle.png`、`assets/screenshots/capture.webp` 包含 Ruri no Houseki 影视画面，源媒体权利归原权利人。这些图片不在本项目 MIT 适用清单内 |
 | 旧版快捷键窗口截图 `assets/screenshots/hotkey.png` | 由维护者提供，用于历史版本说明，未列入本项目 MIT 适用清单 |
 | 常用设置界面示意 `assets/screenshots/settings.png`、`assets/screenshots/settings-shortcuts.png` | 从本项目控件绘制，不含影视画面；采用本项目 MIT 许可 |
 | 音轨选择器示意 `assets/screenshots/selector.png` | 从本项目选择器 ASS 输出离屏渲染，使用合成轨道信息，不含影视画面；采用本项目 MIT 许可 |
