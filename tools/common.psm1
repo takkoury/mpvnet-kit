@@ -161,8 +161,52 @@ function Get-KitPackage([string]$PackageRoot) {
             $portableRelease.runtime.core -cne 'libmpv-2.dll' -or $portableRelease.runtime.executableSha256 -cnotmatch '^[0-9a-f]{64}$' -or
             $portableRelease.runtime.coreSha256 -cnotmatch '^[0-9a-f]{64}$') { throw '播放器版本记录与随包附件不匹配，请重新获取完整安装包。' }
     }
-    return [pscustomobject]@{ root = $root; version = $manifest.version; manifestSha256 = (Get-KitHashBytes $manifestBytes); runtime = $runtime; verifiedFileCount = @($manifest.files).Count; releaseNotice = $releaseNotice; portableRelease = $portableRelease }
+    $resolver = $null
+    if ($portableRelease -and $portableRelease.PSObject.Properties['resolver']) {
+        $resolver = $portableRelease.resolver
+        Assert-KitFields $resolver @('path','sha256','source','version')
+        if ($resolver.path -cne 'upstream/yt-dlp.exe' -or $resolver.sha256 -cnotmatch '^[0-9a-f]{64}$' -or
+            $seen['upstream/yt-dlp.exe'] -cne $resolver.sha256 -or $seen.ContainsKey('config/yt-dlp.exe')) {
+            throw '网页播放组件与安装包清单不一致，请重新获取完整安装包。'
+        }
+    } elseif ($seen.ContainsKey('upstream/yt-dlp.exe')) { throw '安装包缺少网页播放组件的版本记录。' }
+    if ($portableRelease -and $portableRelease.PSObject.Properties['components']) {
+        foreach ($id in @('ffmpeg','python','deno','handler')) {
+            $asset = $portableRelease.components.PSObject.Properties[$id]
+            if (-not $asset -or $asset.Value.path -cnotmatch '^upstream/[^/]+$' -or
+                $asset.Value.sha256 -cnotmatch '^[0-9a-f]{64}$' -or $seen[$asset.Value.path] -cne $asset.Value.sha256) {
+                throw '可选组件与安装包清单不一致，请重新获取完整安装包。'
+            }
+        }
+        if (-not $seen.ContainsKey('tools/KitWebPlayer.exe')) { throw '安装包缺少网页播放组件。' }
+    }
+    return [pscustomobject]@{ root = $root; resolver = $resolver; version = $manifest.version; manifestSha256 = (Get-KitHashBytes $manifestBytes); runtime = $runtime; fileHashes = $seen; verifiedFileCount = @($manifest.files).Count; releaseNotice = $releaseNotice; portableRelease = $portableRelease }
 }
+# yt-dlp is an independently updatable program. Never claim a discovered copy in the kit receipt.
+function Get-KitResolverPlan($Package, [string]$Target, [string]$Player) {
+    if (-not $Package.resolver) { return $null }
+    $destination = Join-Path $Target 'yt-dlp.exe'
+    foreach ($path in @($destination, (Join-Path ([IO.Path]::GetDirectoryName($Player)) 'yt-dlp.exe'))) {
+        if ([IO.File]::Exists($path)) { return @{ needed = $false; path = $path; message = "沿用已有网页播放组件：$path" } }
+    }
+    $command = Get-Command yt-dlp.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($command) { return @{ needed = $false; path = $command.Path; message = "沿用 PATH 中的网页播放组件：$($command.Path)" } }
+    if ([IO.Directory]::Exists($destination)) { throw "网页播放组件的位置被目录占用：$destination" }
+    return @{ needed = $true; path = $destination; message = "将离线补装网页播放组件：$destination" }
+}
+
+function Install-KitMissingResolver($Plan) {
+    if (-not $Plan.resolver -or -not $Plan.resolver.needed) { return }
+    # A user may have installed their own copy while the kit configuration was being written.
+    $current = Get-KitResolverPlan $Plan.package $Plan.target $Plan.player
+    if (-not $current.needed) { return }
+    $asset = $Plan.package.resolver
+    $bytes = [IO.File]::ReadAllBytes((Get-KitPath $Plan.package.root $asset.path))
+    if ((Get-KitHashBytes $bytes) -cne $asset.sha256) { throw '网页播放组件校验失败，请重新获取完整安装包。' }
+    Write-KitFile $current.path $bytes $null
+    return $true
+}
+
 function Assert-KitCompatiblePlayer([string]$Player, $Release) {
     if (-not $Release) { return }
     $runtime = $Release.runtime
@@ -170,7 +214,7 @@ function Assert-KitCompatiblePlayer([string]$Player, $Release) {
     if ([IO.Path]::GetFileName($Player) -ine $runtime.executable -or (Get-KitHash $Player) -cne $runtime.executableSha256 -or (Get-KitHash $core) -cne $runtime.coreSha256) {
         $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($Player).FileVersion
         if (-not $version) { $version = '未知' }
-        throw "所选播放器版本为 $version。此候选已验证 mpv.net $($Release.version) x64 的官方程序和播放核心，当前文件未匹配。请保留原安装，选择兼容播放器或另选空目录新装。"
+        throw "此播放器与安装包不兼容（检测到的版本为 $version）。请选择官方 mpv.net $($Release.version) x64 所在的文件夹，或选择空目录新装。"
     }
 }
 
@@ -433,10 +477,11 @@ function Get-KitInstallPlanToken($Plan) {
         $Plan.package.manifestSha256, $Plan.backupRoot.ToLowerInvariant(), [int]$Plan.backupContext.targetExists,
         $Plan.backupContext.targetIdentity, $Plan.backupContext.nearestExistingParent.ToLowerInvariant(),
         $Plan.backupContext.nearestExistingParentIdentity, $(if ($Plan.receipt) { $Plan.receipt.sha256 } else { $null }))
+    if ($Plan.resolver) { $parts += @($Plan.resolver.needed, $Plan.resolver.path) }
     foreach ($file in $Plan.files) { $parts += @($file.path, [int]$file.oldExists, $file.oldSha256) }
     return 'mpvnet-kit-install-v1:' + (Get-KitTokenHash $parts)
 }
-function Get-KitInstallPlan([string]$PlayerPath, [string]$ConfigDirectory, [string]$BackupRoot, [string]$PackageRoot) {
+function Get-KitInstallPlan([string]$PlayerPath, [string]$ConfigDirectory, [string]$BackupRoot, [string]$PackageRoot, [switch]$SkipResolver) {
     $player = Get-KitPlayer $PlayerPath
     $context = Get-KitTargetContext -PlayerPath $player -ConfigDirectory $ConfigDirectory
     $package = Get-KitPackage $PackageRoot
@@ -474,7 +519,15 @@ function Get-KitInstallPlan([string]$PlayerPath, [string]$ConfigDirectory, [stri
         targetSource = $context.source; targetSourceLabel = $context.sourceLabel; targetExists = $context.targetExists; warnings = $warnings;
         runtimeFiles = $files.Count; changedFiles = @($files | Where-Object changed).Count; requirement = 'Close affected player instances before Apply; this tool never launches or kills players.';
         files = @($files | ForEach-Object { [ordered]@{ path = $_.path; oldExists = $_.oldExists; oldSha256 = $_.oldSha256; newSha256 = $_.newSha256; changed = $_.changed } }) }
-    $plan = [pscustomobject]@{ player = $player; package = $package; target = $target; targetContext = $context;
+    $resolver = if (-not $SkipResolver) { Get-KitResolverPlan $package $target $player }
+    if ($resolver) {
+        $view.warnings += $resolver.message
+        if ($resolver.needed) {
+            $view.changedFiles++
+            if ($noop) { $view.action = 'install-resolver' }
+        }
+    }
+    $plan = [pscustomobject]@{ player = $player; package = $package; resolver = $resolver; target = $target; targetContext = $context;
         backupRoot = $backup; backupContext = $backupContext; receipt = $receipt; files = $files; noop = $noop; view = $view; planToken = '' }
     $plan.planToken = Get-KitInstallPlanToken $plan
     $view['planToken'] = $plan.planToken
@@ -489,7 +542,7 @@ function Invoke-KitInstall([string]$PlayerPath, [string]$ConfigDirectory, [strin
     try {
         $mutex = Enter-KitMaintenanceMutex $plan.target
         Assert-KitNoPendingMaintenance $plan.target
-        if ($plan.noop) { return $plan.view }
+        if ($plan.noop -and -not ($plan.resolver -and $plan.resolver.needed)) { return $plan.view }
         # Acquire every existing directory chain before creating target or backup entries.
         foreach ($root in @($plan.target, $plan.backupRoot, $plan.package.root)) { Add-KitExistingDirectoryLocks $root $locks }
         foreach ($f in $plan.files) { Add-KitExistingDirectoryLocks ([IO.Path]::GetDirectoryName($f.target)) $locks }
@@ -498,6 +551,11 @@ function Invoke-KitInstall([string]$PlayerPath, [string]$ConfigDirectory, [strin
         $current = Get-KitInstallPlan $PlayerPath $ConfigDirectory $BackupRoot $PackageRoot
         if ($current.planToken -cne $plan.planToken) { throw 'Install plan changed while acquiring directory locks; preview again.' }
         $plan = $current
+        if ($plan.noop) {
+            [void](Install-KitMissingResolver $plan)
+            $plan.view.mode = 'applied'
+            return $plan.view
+        }
         $id = [Guid]::NewGuid().ToString('N'); $directory = Get-KitPath $plan.backupRoot $id
         foreach ($f in $plan.files) { Assert-KitExpected $f.target $f.oldSha256 }
         $receiptPath = Get-KitPath $plan.target $script:ReceiptName
@@ -536,7 +594,6 @@ function Invoke-KitInstall([string]$PlayerPath, [string]$ConfigDirectory, [strin
             Write-KitFile $receiptPath $receiptBytes $oldReceiptSha; $receiptWritten = $true
             $statusSha = Save-KitStatus $directory 'installed' 'Installation completed; backup retained.' $statusSha
             $plan.view['mode'] = 'applied'; $plan.view['id'] = $id; $plan.view['backupManifest'] = (Get-KitPath $directory 'manifest.json')
-            return $plan.view
         } catch {
             $failure = $_.Exception.Message; $rollbackErrors = @()
             if ($receiptWritten) {
@@ -551,6 +608,8 @@ function Invoke-KitInstall([string]$PlayerPath, [string]$ConfigDirectory, [strin
             try { [void](Save-KitStatus $directory $(if ($rollbackErrors.Count) { 'rollback-incomplete' } else { 'rolled-back' }) ($failure + '; ' + ($rollbackErrors -join '; ')) $statusSha) } catch { $rollbackErrors += $_.Exception.Message }
             throw "Installation failed. Best-effort rollback recorded in $directory. $failure"
         }
+        [void](Install-KitMissingResolver $plan)
+        return $plan.view
     } finally {
         foreach ($handle in $locks.Values) { $handle.Dispose() }
         Exit-KitMaintenanceMutex $mutex

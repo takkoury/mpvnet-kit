@@ -19,53 +19,6 @@ DANMAKU = ROOT / 'config/scripts/bilibiliAssert/main.lua'
 THUMBFAST = ROOT / 'config/scripts/thumbfast.lua'
 
 
-class PlaybackEndFeedback(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.lua = load_lua51()
-        playback = PLAYBACK.read_text(encoding='utf-8')
-        cls.source = fragment(playback,
-                              'mp.register_event("end-file", function(event)',
-                              'mp.register_event("file-loaded", function()')
-
-    def check_event(self, event, expected):
-        prelude = '''
-local callback, messages = nil, {}
-local origin_active, frame_pending, reload_pending = true, true, true
-local reload_marks = {mark=5}
-local releases = 0
-local function release_hold() releases = releases + 1 end
-local mp = {
- get_property_native=function() return false end,
- register_event=function(name,fn) assert(name=='end-file');callback=fn end,
- osd_message=function(text,duration) assert(duration==4);messages[#messages+1]=text end,
-}
-'''
-        body = '\ncallback(%s)\n' % event
-        body += 'assert(not origin_active and not frame_pending and releases==1)\n'
-        body += ('assert(#messages==0)\n' if expected is None else
-                 'assert(#messages==1 and messages[1]==%s)\n' % json.dumps(expected, ensure_ascii=False))
-        if "reason='stop'" in event:
-            body += 'assert(reload_pending and reload_marks.mark==5)\n'
-        else:
-            body += 'assert(not reload_pending and reload_marks==nil)\n'
-        client = 'local feedback_client = ' + feedback_module() + '.new(mp)\n'
-        self.lua.execute(prelude + client + self.source + body, 'playback/end-feedback')
-
-    def test_error_feedback_is_actionable_without_echoing_backend_data(self):
-        self.check_event("{reason='error',error='unrecognized file format'}",
-                         '不支持此格式\n请换一个文件')
-        self.check_event("{reason='error',file_error='unrecognized file format'}",
-                         '不支持此格式\n请换一个文件')
-        self.check_event("{reason='error',error='https://private.test/video?token=secret'}",
-                         '播放失败\n请检查文件或网址')
-
-    def test_normal_stop_eof_and_quit_remain_silent(self):
-        for reason in ('stop', 'eof', 'quit', 'redirect'):
-            with self.subTest(reason=reason):
-                self.check_event("{reason='%s'}" % reason, None)
-
-
 class VideoRestore(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -211,21 +164,11 @@ eq(messages[#messages],'无法打开输出文件夹\\n文件夹不可用')
 eq(busy,true); eq(pending_job,'existing-job')
 ''')
 
-    def test_explicit_clipboard_url_rejection_and_success(self):
-        source = self.prelude + self.clipboard_source
-        for value, message in ((None, '剪贴板中没有网址'), ('   ', '剪贴板中没有网址'),
-                               ('file:///private/video.mkv', '剪贴板网址无效'),
-                               ('https://example.test/a\nhttps://example.test/b', '剪贴板网址无效'),
-                               ('not a URL', '剪贴板网址无效')):
-            with self.subTest(value=value):
-                self.lua.execute(source + '''
-clipboard=%s; bindings['clipboard-url']()
-eq(messages[#messages],%s); eq(#commands,0)
-''' % ('nil' if value is None else json.dumps(value), json.dumps(message, ensure_ascii=False)))
-        self.lua.execute(source + '''
-clipboard='  https://example.test/video?x=1  '; bindings['clipboard-url']()
-eq(#messages,0); eq(#commands,1); eq(commands[1][2],'loadfile')
-eq(commands[1][3],'https://example.test/video?x=1'); eq(commands[1][4],'replace')
+    def test_explicit_clipboard_url_delegates_to_playlist_input(self):
+        self.lua.execute(self.prelude + self.clipboard_source + '''
+bindings['clipboard-url']()
+eq(#commands,1);eq(commands[1][1],'script-message-to')
+eq(commands[1][2],'playlist_controls');eq(commands[1][3],'open-clipboard-url')
 ''')
 
     def test_complete_lua_syntax(self):
@@ -256,6 +199,7 @@ local mp = {
     set_property=function(name,value) properties[name]=value;return true end,
     set_property_native=function(name,value) properties[name]=value;return true end,
     commandv=function(...) local args={...};commands[#commands+1]=args;if args[1]=='sub-add' then tracks[#tracks+1]={type='sub',id=7,title='Bilibili Danmaku'} end;return true end,
+    get_opt=function() return nil end,
     get_time=function() return 1 end,
     get_script_directory=function() return 'private-script-path' end,
     command_native=function(args) assert(args[1]=='expand-path'); return args[2] end,
@@ -273,7 +217,7 @@ package.loaded['mp.options']={read_options=function() end}
 local dofile=function(path)
     if path == '~~/script-modules/feedback.lua' then return feedback_module end
     assert(path == '~~/script-modules/mpvnet-paths.lua', 'unexpected dofile '..path)
-    return {options={python_path=''}}
+    return {options={python_path=''}, private_tool=function() end}
 end
 local os={time=function() return 1 end,getenv=function() return 'owned-temp' end,
     remove=function(path) removed[#removed+1]=path end}
@@ -330,6 +274,7 @@ callback(true,{status=0})
 eq(properties['user-data/mpvnet/feedback/danmaku'],'')
 eq(messages[#messages],'弹幕已加载');eq(durations[#durations],2)
 eq(properties.sid,'1');eq(properties['secondary-sid'],7)
+eq(properties['user-data/mpvnet/danmaku/reloadable-track'],nil) -- explicitly requested CID
 local count=#messages;Danmaku_toggle();eq(#messages,count+1)
 eq(messages[#messages],'弹幕已关闭');eq(durations[#durations],1.5)
 for _,text in ipairs(messages) do assert(not text:find('owned-temp',1,true));assert(not text:find('private',1,true)) end
@@ -374,14 +319,34 @@ eq(properties['secondary-sub-visibility'],true);eq(properties['secondary-sub-ass
 eq(messages[#messages],'次字幕已占用，无法加载弹幕');eq(durations[#durations],4)
 """)
 
+    def test_detection_skips_incomplete_and_non_subtitle_track_metadata(self):
+        self.run_case("""
+file_meta={is_file=true,size=2400}
+local source='https://example.test/123.xml'
+tracks={{type='audio',id=1,lang='danmaku',['external-filename']=source},
+        {type='sub',id=2,lang='danmaku'},
+        {type='sub',id=3,lang='danmaku',['external-filename']='unrelated'},
+        {type='sub',id=4,lang='danmaku',['external-filename']=source}}
+events['file-loaded']()
+eq(#calls,1);eq(calls[1].args[#calls[1].args],'123')
+eq(commands[1][1],'sub-remove');eq(commands[1][2],4)
+callback(true,{status=0})
+eq(properties['user-data/mpvnet/danmaku/reloadable-track'],7)
+events['end-file']()
+eq(properties['user-data/mpvnet/danmaku/reloadable-track'],false)
+""")
+
     def test_rejected_subtitle_assignment_does_not_report_success(self):
         self.run_case("""
 file_meta={is_file=true,size=2400};properties['secondary-sid']='no'
+properties['secondary-sub-visibility']=true;properties['secondary-sub-ass-override']='force'
 local set=mp.set_property_native
 mp.set_property_native=function(name,value) if name=='secondary-sid' then return false end;return set(name,value) end
 Danmaku_process('123');callback(true,{status=0})
 eq(messages[#messages],'弹幕加载失败');eq(durations[#durations],4)
 eq(properties['user-data/mpvnet/feedback/danmaku'],'')
+eq(properties['secondary-sub-visibility'],true);eq(properties['secondary-sub-ass-override'],'force')
+eq(commands[#commands][1],'sub-remove');eq(commands[#commands][2],7);eq(#removed,1)
 for _,text in ipairs(messages) do assert(text~='弹幕已加载') end
 """)
 

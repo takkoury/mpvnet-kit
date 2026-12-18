@@ -3,7 +3,7 @@
 local elements, close_popover, cancel_seekbar_drag = {}, nil, function() end
 local state = {}
 local osc_param = {playresx = 1280, playresy = 720, areas = {}, video_margins = {}}
-local osc_styles = {time = "{\\fs16}", speed = "{\\fs14}", title = "{\\fs24}",
+local osc_styles = {time = "{\\fs16}", speed = "{\\fs" .. user_opts.speed_font_size .. "}", title = "{\\fs24}",
     chapter_title = "{\\fs18}", tooltip = "{\\fs14}", volumebar_fg = "", element_hover = "", control_1 = "",
     control_2 = "", control_3 = "", cache = "", osc_fade_bg = "", seekbar_bg = "", seekbar_fg = ""}
 local icons, seekbar_height_style = {menu = "more"}, {height = 4, radius = 2}
@@ -62,6 +62,8 @@ local function fixture(width, height, options)
         duration = options.duration or 360, playlist_count = 3, chapter_list = {}, chapter = -1,
         sub_track_count = options.no_tracks and 0 or 1, audio_track_count = options.no_tracks and 0 or 1,
         capture = {}, speed = 1, volume = 60, mouse_down_counter = 0,
+        web_resume_available = options.web, online_quality = options.quality and
+            {current=options.quality, heights=options.heights or {1080,720}, revision=8},
         tick_timer = {kill = function() end, resume = function() end},
         enhancement = {available = {OFF = true, QUALITY = true, SMOOTH = true}, applied = "OFF",
             unavailable_reasons = {ANIME_LIGHT = "hdr_source", ANIME_STRONG = "hdr_source"}}}
@@ -166,6 +168,77 @@ function actual_width()
     r = fixture(900,720,{time_text = string.rep("8", 60)})
     eq(r.mode, "two", "actual measured text changes layout")
     check_geometry(r)
+end
+
+function online_tool_spacing()
+    local tools = {"online_quality", "enhancement", "speed", "web_resume", "screenshot", "ontop", "playlist"}
+    for _, width in ipairs({1240, 540}) do
+        local r = fixture(width,720,{quality=1080,web=true})
+        for i=2,#tools do
+            local left = r.sources[tools[i-1]].layout.geometry
+            local right = r.sources[tools[i]].layout.geometry
+            near(right.x - left.x, 45, "normal tool centers")
+        end
+        local quality = state.local_popovers.online_quality.body
+        local speed = state.local_popovers.speed.body
+        near(quality.x2-quality.x1, speed.x2-speed.x1, "numeric menu width")
+        near(quality.y2, speed.y2, "numeric menu baseline")
+        near((quality.y2-quality.y1)/2, (speed.y2-speed.y1)/6, "numeric menu row height")
+    end
+end
+
+function online_controls()
+    local options = {quality = 1080, web = true}
+    local r = fixture(1240,720,options)
+    check_geometry(r)
+    eq(r.mode, "single")
+    local function x(name) return r.sources[name].layout.geometry.x end
+    assert(x("online_quality") < x("enhancement") and x("speed") < x("web_resume") and x("web_resume") < x("screenshot"))
+    eq(r.sources.online_quality.content, "1080P")
+    click(r.sources.web_resume)
+    eq(commands[#commands][2], "playback_feedback/resume-webpage")
+    empty_commands()
+    move(r.sources.online_quality); eq(state.popover, "online_quality")
+    click(r.sources.online_quality); eq(#commands, 0)
+    local selected, alternate = by_name("popover_online_quality_1"), by_name("popover_online_quality_2")
+    has(selected.content(), "BB8712"); has(selected.content(), "1080P")
+    click(selected); eq(#commands, 0)
+    eq(alternate.content(), "720P"); click(alternate)
+    eq(table.concat(commands[1], "/"), "script-message-to/track_selection/set-online-quality/8/720")
+    move(r.sources.speed); eq(state.popover, "speed")
+    move(r.sources.online_quality); mouse_x,mouse_y = 20,20; process_event("mouse_move"); eq(state.popover,nil)
+    local kept_quality, kept_speed = false, false
+    for width=540,280,-4 do
+        r = fixture(width,720,options)
+        check_geometry(r)
+        if r.sources.web_resume.visible then assert(r.sources.online_quality.visible) end
+        if r.sources.online_quality.visible then assert(r.sources.speed.visible) end
+        kept_quality = kept_quality or (not r.sources.web_resume.visible and r.sources.online_quality.visible)
+        kept_speed = kept_speed or (not r.sources.online_quality.visible and r.sources.speed.visible)
+    end
+    assert(kept_quality and kept_speed)
+    open(); click(entry_row("online_quality")); eq(state.more_page, "online_quality"); eq(#commands, 0)
+    click(entry_row("1080P")); eq(#commands, 0)
+    click(entry_row("720P")); eq(table.concat(commands[1], "/"), "script-message-to/track_selection/set-online-quality/8/720")
+    open(); click(entry_row("回网页续看")); eq(commands[#commands][2], "playback_feedback/resume-webpage")
+    for _, single in ipairs({{}, {web=true}, {quality=720}}) do
+        r = fixture(1240,720,single)
+        eq(r.sources.web_resume.visible, single.web == true)
+        eq(r.sources.online_quality.visible, single.quality ~= nil)
+    end
+end
+
+function scroll_online_quality()
+    local r = fixture(1240,260,{quality=1080,heights={2160,1440,1080,720,480,360,240,144}})
+    move(r.sources.online_quality)
+    local popup = state.local_popovers.online_quality
+    local row, range = by_name("popover_online_quality_1"), by_name("popover_online_quality_range")
+    assert(popup.body.y1 >= osc_param.areas.showhide[1].y1)
+    move(row); eq(state.popover, "online_quality"); has(row.content(), "1080P")
+    process_event("wheel_up","press"); eq(row.content(), "1440P")
+    for i=1,9 do process_event("wheel_down","press") end
+    has(range.content(), "8/8")
+    click(row); eq(commands[1][3], "set-online-quality")
 end
 
 function priority()

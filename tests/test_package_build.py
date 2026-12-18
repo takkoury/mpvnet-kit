@@ -6,11 +6,15 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 import zipfile
 
-from support.dev_imports import package_zip, stage_package
-from portable_release import DESCRIPTOR, LAUNCHER, build_portable_release
+from support.dev_imports import package_lib, package_zip, stage_package
+from portable_release import (
+    DESCRIPTOR, INNO_LANGUAGE, INNO_LOCK, INNO_SCRIPT, INNO_SOURCES, PLAYER_LAUNCHER, WEB_PLAYER, build_portable_release,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILDER = ROOT / 'dev-tools/build-package.py'
@@ -112,7 +116,7 @@ class PackageBuild(unittest.TestCase):
                     'mpvnet-kit-' + manifest['version'] + '/' + n for n in names | {'manifest.json'}
                 })
 
-    def portable_fixture(self, root):
+    def portable_fixture(self, root, *, components=False):
         source, _, mapping = self.fixture(root, {
             'Install.cmd': b'@echo off\r\n',
             'LICENSE': b'Test license\n',
@@ -125,10 +129,31 @@ class PackageBuild(unittest.TestCase):
             archive.writestr('mpvnet.exe', executable)
             archive.writestr('libmpv-2.dll', core)
         description = json.loads((ROOT / DESCRIPTOR).read_text(encoding='utf-8'))
+        if not components:
+            description.pop('components', None)
+            description.pop('ffmpegSources', None)
+        else:
+            for item in [*description['components'].values(), *description['ffmpegSources']]:
+                filename = item['path'].rsplit('/', 1)[-1]
+                data = ('fixture attachment: ' + filename).encode()
+                if item is description['components']['python']:
+                    runtime = b'fixture web runtime'
+                    with zipfile.ZipFile(root / filename, 'w') as archive:
+                        archive.writestr('vcruntime140.dll', runtime)
+                    data = (root / filename).read_bytes()
+                    description['components']['handler']['runtimeSha256'] = hashlib.sha256(runtime).hexdigest()
+                else:
+                    (root / filename).write_bytes(data)
+                item['sha256'] = hashlib.sha256(data).hexdigest()
+        resolver = root / 'yt-dlp.exe'
+        resolver.write_bytes(b'fixture resolver')
+        description['resolver']['sha256'] = hashlib.sha256(resolver.read_bytes()).hexdigest()
         description['archive']['sha256'] = hashlib.sha256(upstream.read_bytes()).hexdigest()
         description['runtime']['executableSha256'] = hashlib.sha256(executable).hexdigest()
         description['runtime']['coreSha256'] = hashlib.sha256(core).hexdigest()
         portable = json.loads((ROOT / 'dev-tools/package-map.json').read_text(encoding='utf-8'))['portable']
+        if not components:
+            portable['files'] = [item for item in portable['files'] if item['destination'] not in (WEB_PLAYER, PLAYER_LAUNCHER)]
         for item in portable['files']:
             name = item['source']
             path = source / name
@@ -159,6 +184,8 @@ class PackageBuild(unittest.TestCase):
             self.assertEqual(manifest['version'], applied['version'])
             entries = {entry['path']: entry['sha256'] for entry in manifest['files']}
             self.assertEqual(entries.keys(), self.snapshot(destination).keys() - {'manifest.json'})
+            self.assertEqual(entries['upstream/yt-dlp.exe'], description['resolver']['sha256'])
+            self.assertEqual((destination / 'upstream/yt-dlp.exe').read_bytes(), (root / 'yt-dlp.exe').read_bytes())
             self.assertEqual(entries[archive_path], description['archive']['sha256'])
             self.assertEqual((destination / archive_path).read_bytes(), upstream.read_bytes())
             self.assertEqual((root / 'offline.zip.sha256').read_text(encoding='utf-8'),
@@ -170,6 +197,33 @@ class PackageBuild(unittest.TestCase):
                                             apply=True)
             self.assertEqual(applied['zip_sha256'], second['zip_sha256'])
             self.assertEqual(output.read_bytes(), (root / 'another.zip').read_bytes())
+
+    def test_offline_candidate_pins_all_optional_attachments_and_sources(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source, upstream, description = self.portable_fixture(root, components=True)
+            destination, output = root / 'package', root / 'offline.zip'
+            verify = Mock()
+            verify_launcher = Mock()
+            with patch.dict(sys.modules, web_player_build=SimpleNamespace(verify=verify),
+                            player_launch_build=SimpleNamespace(verify=verify_launcher)):
+                build_portable_release(source, upstream, destination, output, apply=True)
+                verify.assert_called_once_with(source, (destination / WEB_PLAYER).read_bytes(),
+                                               description['runtime']['executableSha256'])
+                verify_launcher.assert_called_once_with(source, (destination / PLAYER_LAUNCHER).read_bytes(),
+                                                        description['runtime']['executableSha256'])
+                manifest = json.loads((destination / 'manifest.json').read_bytes())
+                entries = {item['path']: item['sha256'] for item in manifest['files']}
+                attachments = [*description['components'].values(), *description['ffmpegSources']]
+                for item in attachments:
+                    placed = destination / item['path']
+                    self.assertEqual(placed.read_bytes(), (root / placed.name).read_bytes())
+                    self.assertEqual(entries[item['path']], item['sha256'])
+                invalid = root / Path(description['components']['deno']['path']).name
+                invalid.write_bytes(b'wrong runtime')
+                with self.assertRaisesRegex(ValueError, 'offline attachment SHA256 mismatch: deno'):
+                    build_portable_release(source, upstream, root / 'unused', root / 'invalid.zip', apply=True)
+                self.assertFalse((root / 'unused').exists())
 
     def test_offline_candidate_rejects_changed_archive_and_mismatched_runtime_digest(self):
         for change in ('archive', 'runtime'):
@@ -188,20 +242,111 @@ class PackageBuild(unittest.TestCase):
                 self.assertEqual(before, self.snapshot(root))
                 self.assertFalse(destination.exists())
 
-    def test_exe_preview_checks_launcher_without_creating_outputs(self):
+    def test_offline_candidate_requires_the_pinned_resolver(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source, upstream, _ = self.portable_fixture(root)
+            resolver = root / 'yt-dlp.exe'
+            resolver.unlink()
+            for message in ('supply the official yt-dlp', 'yt-dlp SHA256 mismatch'):
+                with self.assertRaisesRegex(ValueError, message):
+                    build_portable_release(source, upstream, root / 'package', root / 'offline.zip', apply=True)
+                self.assertFalse((root / 'package').exists())
+                resolver.write_bytes(b'wrong version')
+
+    def inno_fixture(self, root, source):
+        compiler = root / '外部 compiler' / 'ISCC.exe'
+        compiler.parent.mkdir()
+        binaries = {'ISCC.exe': b'fixture compiler', 'Setup.e32': b'fixture installer template'}
+        for name, data in binaries.items():
+            (compiler.parent / name).write_bytes(data)
+        script, language = source / INNO_SCRIPT, source / INNO_LANGUAGE
+        script.parent.mkdir(parents=True)
+        script.write_bytes(b'[Setup]\nAppName=Fixture\n')
+        for name in INNO_SOURCES[1:]:
+            (source / name).write_bytes(b'// Fixture include\n')
+        language.parent.mkdir()
+        language.write_bytes((ROOT / INNO_LANGUAGE).read_bytes())
+        lock = {'schema': 1, 'version': '6.7.4',
+                'files': {name: hashlib.sha256(data).hexdigest() for name, data in binaries.items()},
+                'language': {'sha256': hashlib.sha256(language.read_bytes()).hexdigest()}}
+        (source / INNO_LOCK).write_text(json.dumps(lock), encoding='utf-8')
+        return compiler
+
+    def test_exe_preview_checks_inno_sources_without_creating_outputs(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             source, upstream, _ = self.portable_fixture(root)
             destination, output = root / 'package', root / 'installer.exe'
-            with self.assertRaisesRegex(ValueError, 'missing or linked offline installer source'):
+            with self.assertRaisesRegex(ValueError, 'missing or linked Inno Setup script source'):
                 build_portable_release(source, upstream, destination, output)
-            launcher = source / LAUNCHER
-            launcher.parent.mkdir(parents=True)
-            launcher.write_bytes((ROOT / LAUNCHER).read_bytes())
+            compiler = self.inno_fixture(root, source)
             before = self.snapshot(root)
-            report = build_portable_release(source, upstream, destination, output)
+            report = build_portable_release(source, upstream, destination, output, iscc=compiler)
             self.assertTrue(report['dry_run'])
+            self.assertEqual(report['installer_backend'], 'inno-setup')
+            self.assertEqual(report['inno_version'], '6.7.4')
             self.assertEqual(self.snapshot(root), before)
+
+    def test_inno_requires_its_pinned_compiler_and_template_on_apply(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source, upstream, _ = self.portable_fixture(root)
+            compiler = self.inno_fixture(root, source)
+            destination, output = root / 'package', root / 'installer.exe'
+            with self.assertRaisesRegex(ValueError, 'requires --iscc'):
+                build_portable_release(source, upstream, destination, output, apply=True)
+            (compiler.parent / 'Setup.e32').write_bytes(b'modified template')
+            with self.assertRaisesRegex(ValueError, 'SHA256 mismatch: Setup.e32'):
+                build_portable_release(source, upstream, destination, output, iscc=compiler, apply=True)
+            (source / INNO_LANGUAGE).write_bytes(b'modified translation')
+            with self.assertRaisesRegex(ValueError, 'Chinese language SHA256 mismatch'):
+                build_portable_release(source, upstream, destination, output, apply=True)
+            self.assertFalse(destination.exists())
+            self.assertFalse(output.exists())
+
+    def test_inno_build_stages_the_same_payload_and_preserves_outputs_on_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source, upstream, _ = self.portable_fixture(root)
+            compiler = self.inno_fixture(root, source)
+            destination, output = root / 'package', root / 'test installer.exe'
+            staged = {}
+
+            def compile_installer(args, **options):
+                definitions = dict(arg[2:].split('=', 1) for arg in args[2:])
+                self.assertEqual(Path(args[0]).read_bytes(), compiler.read_bytes())
+                self.assertNotEqual(Path(args[0]), compiler)
+                for name in INNO_SOURCES:
+                    self.assertEqual((Path(args[1]).parent / Path(name).name).read_bytes(),
+                                     (source / name).read_bytes())
+                self.assertEqual(Path(definitions['ChineseLanguageFile']).read_bytes(),
+                                 (source / INNO_LANGUAGE).read_bytes())
+                self.assertEqual(definitions['OutputName'], output.stem)
+                stage = Path(definitions['PackageDir'])
+                staged.update(self.snapshot(stage))
+                manifest = json.loads(staged['manifest.json'])
+                self.assertEqual(definitions['KitVersion'], manifest['version'])
+                payload = Path(definitions['PayloadFile'])
+                self.assertEqual(definitions['PayloadSha256'], hashlib.sha256(payload.read_bytes()).hexdigest())
+                with zipfile.ZipFile(payload) as archive:
+                    self.assertEqual({name: archive.read(name) for name in archive.namelist()}, staged)
+                path = Path(definitions['OutputDirectory']) / output.name
+                path.write_bytes(b'MZfixture')
+                return SimpleNamespace(returncode=0, stdout='')
+
+            with patch('portable_release.subprocess.run', return_value=SimpleNamespace(returncode=2, stdout='broken script')):
+                with self.assertRaisesRegex(ValueError, 'broken script'):
+                    build_portable_release(source, upstream, destination, output, iscc=compiler, apply=True)
+                self.assertFalse(destination.exists())
+                self.assertFalse(output.exists())
+            with patch('portable_release.subprocess.run', side_effect=compile_installer):
+                report = build_portable_release(source, upstream, destination, output, iscc=compiler, apply=True)
+            self.assertEqual(self.snapshot(destination), staged)
+            self.assertEqual(output.read_bytes(), b'MZfixture')
+            self.assertEqual(report['exe_sha256'], hashlib.sha256(output.read_bytes()).hexdigest())
+            self.assertEqual(output.with_suffix('.exe.sha256').read_text(encoding='utf-8'),
+                             report['exe_sha256'] + '  ' + output.name + '\n')
 
     def test_offline_candidate_requires_all_outputs_to_be_new_and_separate(self):
         for occupied in ('destination', 'zip', 'sidecar', 'nested'):
@@ -364,6 +509,7 @@ class PackageBuild(unittest.TestCase):
             ('config/trailing ', 'nonportable Windows path'),
             ('config/bad?.txt', 'nonportable Windows path'),
             ('MANIFEST.JSON', 'reserved manifest entry'),
+            ('manifest.json/entry', 'reserved manifest entry'),
             ('.GIT/config', 'reserved manifest entry'),
             ('config/script-opts/MPVNET-LOCAL.CONF', 'private or state file'),
             ('config/.mpvnet-kit-install.json', 'private or state file'),
@@ -426,6 +572,20 @@ class PackageBuild(unittest.TestCase):
             self.assertFalse(output.exists())
             self.assertFalse((root / 'trial.zip.sha256').exists())
 
+    def test_file_and_directory_cannot_share_a_package_path(self):
+        for targets in (('docs', 'docs/guide.md'), ('docs/guide.md', 'docs')):
+            with self.subTest(targets=targets), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                source, spec, mapping = self.fixture(root, {'one': b'one', 'two': b'two'})
+                for entry, name in zip(mapping['files'], targets):
+                    entry['destination'] = name
+                spec.write_text(json.dumps(mapping), encoding='utf-8')
+                destination = root / 'package'
+                for apply in (False, True):
+                    with self.assertRaisesRegex(ValueError, 'file/directory collision'):
+                        stage_package(source, destination, spec, apply=apply)
+                    self.assertFalse(destination.exists())
+
     def test_directory_case_collisions_are_rejected_by_both_operations(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -479,6 +639,11 @@ class PackageBuild(unittest.TestCase):
             })
             stage_package(source, root / 'package', spec, apply=True)
             self.assertEqual(package_zip(root / 'package', root / 'trial.zip')['blockers'], [])
+
+    def test_public_license_origin_can_contain_a_crate_named_home(self):
+        package_lib._inspect_contents({'NOTICE': b'https://static.crates.io/crates/home/home-0.5.9.crate'})
+        with self.assertRaisesRegex(ValueError, 'private environment reference'):
+            package_lib._inspect_contents({'NOTICE': b'cache=/home/example/cache'})
 
     def test_private_text_is_rejected_by_both_operations(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -125,8 +125,7 @@ end
 
 local function ffmpeg_path()
     local ok, paths = pcall(dofile, mp.command_native({'expand-path', '~~/script-modules/mpvnet-paths.lua'}))
-    local options = ok and type(paths) == 'table' and paths.options
-    local path = type(options) == 'table' and options.ffmpeg_path
+    local path = ok and type(paths) == 'table' and paths.ffmpeg()
     return valid_path(path) and path or 'ffmpeg'
 end
 
@@ -153,8 +152,18 @@ function M.run(source, done)
     end
     -- Capture one extra byte so a capped stream is never presented as complete.
     -- Keep FFmpeg's diagnostics private, as they can include source addresses.
-    local args = {ffmpeg_path(), '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', source.input,
-        '-map', source.map, '-f', 'lrc', '-map_metadata', '-1', '-fflags', '+bitexact', '-'}
+    local args = {ffmpeg_path(), '-hide_banner', '-loglevel', 'error', '-nostdin'}
+    if source.input:sub(1, 8):lower():match('^https?://') then
+        -- Use the active item's HTTP route without forwarding credentials.
+        local proxy = mp.get_property_native('http-proxy', '')
+        if proxy:lower():match('^http://[^%s/@?#]+/?$') then
+            args[#args+1], args[#args+2] = '-http_proxy', proxy
+        end
+    end
+    for _, value in ipairs({'-i', source.input, '-map', source.map, '-f', 'lrc',
+            '-map_metadata', '-1', '-fflags', '+bitexact', '-'}) do
+        args[#args+1] = value
+    end
     local ok, command = pcall(mp.command_native_async, {name='subprocess', args=args, playback_only=true,
         capture_size=max_bytes+1, capture_stdout=true, capture_stderr=true}, finish)
     if not ok or not command then

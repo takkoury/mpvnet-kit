@@ -35,22 +35,44 @@ function paths.capture_root()
     return values and values.capture_root or options.capture_root
 end
 
+function paths.temp_directory()
+    -- Helpers using .NET GetTempPath() expect TMP before TEMP on Windows.
+    for _, name in ipairs({'TMP', 'TEMP'}) do
+        local dir = os.getenv(name)
+        if dir and dir ~= '' then return dir end
+    end
+end
+
 function paths.powershell()
     local root = os.getenv('SystemRoot') or os.getenv('WINDIR')
     return root and utils.join_path(root, 'System32/WindowsPowerShell/v1.0/powershell.exe') or 'powershell.exe'
-end
-
-function paths.capture_payload(payload)
-    local root=paths.capture_root()
-    if root~='' then payload.capture_root=root end
-    if options.ffmpeg_path~='' then payload.ffmpeg_path=options.ffmpeg_path end
-    return payload
 end
 
 local function executable(path)
     if type(path) ~= 'string' or path == '' or path:find('%z') then return nil end
     local info = utils.file_info(path)
     return info and info.is_file and path or nil
+end
+
+function paths.private_tool(name)
+    return executable(mp.command_native({'expand-path', '~~/kit-tools/' .. name .. '/' .. name .. '.exe'}))
+end
+
+function paths.ffmpeg()
+    return options.ffmpeg_path ~= '' and options.ffmpeg_path or paths.private_tool('ffmpeg')
+end
+
+function paths.deno_option()
+    local deno = paths.private_tool('deno')
+    return deno and 'deno:' .. deno
+end
+
+function paths.capture_payload(payload)
+    local root=paths.capture_root()
+    if root~='' then payload.capture_root=root end
+    local ffmpeg=paths.ffmpeg()
+    if ffmpeg then payload.ffmpeg_path=ffmpeg end
+    return payload
 end
 
 function paths.thumbnail_backend(configured)

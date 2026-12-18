@@ -4,6 +4,7 @@ local mp = require('mp')
 local utils = require('mp.utils')
 local feedback_client = dofile(mp.command_native({'expand-path', '~~/script-modules/feedback.lua'})).new(mp)
 local paths = dofile(mp.command_native({'expand-path', '~~/script-modules/mpvnet-paths.lua'}))
+local ytdl_result = dofile(mp.command_native({'expand-path', '~~/script-modules/ytdl-result.lua'}))
 local a, busy, latest, sequence = nil, false, nil, 0
 local media_generation, pending_clip = 0, nil
 -- The existing message/property name is retained; this now selects the only
@@ -85,7 +86,7 @@ end
 
 local function write_payload(payload)
     paths.capture_payload(payload)
-    local temp = os.getenv('TEMP') or os.getenv('TMP')
+    local temp = paths.temp_directory()
     if not temp then return nil end
     local path = utils.join_path(temp, 'mpvnet-capture-payload-' .. token() .. '.json')
     local file = io.open(path, 'wb')
@@ -163,7 +164,7 @@ local function screenshot()
     if mp.get_property_native('idle-active') or not mp.get_property_native('video-out-params') then
         report_failure('无法截图', {reason = 'no-video'}); return
     end
-    local temp = os.getenv('TEMP') or os.getenv('TMP')
+    local temp = paths.temp_directory()
     if not temp then
         report_failure('无法截图', {reason = 'temporary-file'}); return
     end
@@ -186,19 +187,29 @@ local function absolute_source(source)
     return utils.join_path(mp.get_property('working-directory', ''), source)
 end
 
-local function selected(kind)
+local function selected(kind, tracks)
     local id = mp.get_property_native(kind == 'video' and 'vid' or 'aid')
-    for _, track in ipairs(mp.get_property_native('track-list', {})) do
+    for _, track in ipairs(tracks) do
         if track.type == kind and tostring(track.id) == tostring(id) then return track end
     end
 end
 
-local function track_source(track, main)
-    -- ff-index is the demuxer's actual stream index, including external audio.
-    -- Guessing a different stream would silently export the wrong track.
-    if not track or type(track['ff-index']) ~= 'number' or track['ff-index'] < 0 then return nil end
-    local source = absolute_source(track.external and track['external-filename'] or main)
-    if not source then return nil end
+local function track_source(track, main, split, tracks)
+    if not track then return end
+    local source = main
+    if track.external then source = track['external-filename'] end
+    source = absolute_source(source)
+    if not source then return end
+    if source:match('^edl://') then
+        if track.external or not split then return end
+        for _, other in ipairs(tracks) do
+            if not other.external and other.type == track.type and other.id ~= track.id then return end
+        end
+        -- Only one internal track of this kind exists. Map by type within its
+        -- own input, independent of cover art, subtitles or the EDL's index.
+        return {path = split[track.type], index = track.type == 'video' and 'v:0' or 'a:0'}
+    end
+    if type(track['ff-index']) ~= 'number' or track['ff-index'] < 0 then return end
     return {path = source, index = track['ff-index']}
 end
 
@@ -209,11 +220,14 @@ local function clip_point()
     if not a then a = pos; publish(); feedback('片段起点 A  ' .. clock(a), 'action'); return end
     if pos <= a then feedback('片段终点要晚于起点', 'error'); return end
     local main = mp.get_property('stream-open-filename') or mp.get_property('path')
-    local video_track = selected('video')
+    local tracks = mp.get_property_native('track-list', {})
+    local video_track = selected('video', tracks)
     if not video_track then report_failure('导出失败', {reason = 'no-video'}); return end
-    local video = track_source(video_track, main)
-    local audio_track = selected('audio')
-    local audio = audio_track and track_source(audio_track, main)
+    local split
+    if main and main:match('^edl://') then split = ytdl_result.split_track_urls(ytdl_result.read(mp, utils), main) end
+    local video = track_source(video_track, main, split, tracks)
+    local audio_track = selected('audio', tracks)
+    local audio = track_source(audio_track, main, split, tracks)
     if not video or (audio_track and not audio) then
         report_failure('导出失败', {reason = 'stream-unavailable'}); return
     end
@@ -222,7 +236,8 @@ local function clip_point()
         clipboard_format = format,
         video = video, audio = audio, audio_delay = mp.get_property_number('audio-delay', 0),
         headers = mp.get_property_native('http-header-fields', {}),
-        user_agent = mp.get_property('user-agent'), referrer = mp.get_property('referrer')}
+        user_agent = mp.get_property('user-agent'), referrer = mp.get_property('referrer'),
+        http_proxy = mp.get_property('http-proxy')}
     pending_clip = {start = a, finish = pos, media_generation = media_generation}
     a = nil
     run(payload, format:upper() .. ' 已保存并复制', '导出失败', function(data)

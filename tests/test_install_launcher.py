@@ -1,13 +1,53 @@
-"""Exercise the real Windows launcher with only a synthetic installer script."""
+"""Exercise Windows launchers with synthetic installer and player targets."""
+import ctypes
+from ctypes import wintypes
 import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 
 from support.install_fixtures import checked_fixture_root
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def run_web_adapter(exe, url, config):
+    # subprocess.run(env=...) collapses Path and PATH. Reproduce the browser's
+    # original Unicode environment block without involving the shell.
+    class Startup(ctypes.Structure):
+        _fields_ = [('cb', wintypes.DWORD), ('names', wintypes.LPWSTR * 3),
+                    ('layout', wintypes.DWORD * 8), ('show', wintypes.WORD), ('length', wintypes.WORD),
+                    ('reserved', wintypes.LPVOID), ('stdio', wintypes.HANDLE * 3)]
+
+    class ProcessInfo(ctypes.Structure):
+        _fields_ = [('process', wintypes.HANDLE), ('thread', wintypes.HANDLE),
+                    ('pid', wintypes.DWORD), ('tid', wintypes.DWORD)]
+
+    env = ctypes.create_unicode_buffer('\0'.join([
+        f'BINDING={config}', f'MPVNET_HOME={exe.parent}', f'Path={exe.parent}', f'PATH={exe.parent}',
+        'SystemRoot=' + os.environ['SystemRoot'], '',
+    ]))
+    line = ctypes.create_unicode_buffer(f'"{exe}" "{url}"')
+    api = ctypes.WinDLL('kernel32', use_last_error=True)
+    startup, info = Startup(), ProcessInfo()
+    startup.cb = ctypes.sizeof(startup)
+    flags = subprocess.CREATE_NO_WINDOW | 0x400  # CREATE_UNICODE_ENVIRONMENT
+    if not api.CreateProcessW(str(exe), line, None, None, False, flags, env, str(exe.parent),
+                              ctypes.byref(startup), ctypes.byref(info)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    process = wintypes.HANDLE(info.process)
+    try:
+        if api.WaitForSingleObject(process, 10000) != 0:
+            raise TimeoutError('Web player adapter did not exit')
+        status = wintypes.DWORD()
+        if not api.GetExitCodeProcess(process, ctypes.byref(status)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return status.value
+    finally:
+        api.CloseHandle(wintypes.HANDLE(info.thread))
+        api.CloseHandle(process)
 
 
 @unittest.skipUnless(os.name == 'nt', 'Requires Windows cmd and Windows PowerShell')
@@ -74,6 +114,29 @@ class InstallLauncher(unittest.TestCase):
                         self.assertTrue(pause.stdout)
                         expected += pause.stdout
                     self.assertEqual(output, expected)
+
+    def test_web_player_forwards_url_and_bound_home_with_duplicate_path_keys(self):
+        with tempfile.TemporaryDirectory(prefix='mpvnet-web-launch-', dir=self.temp_root) as temp:
+            folder = Path(temp)
+            config = folder / '指定 配置'
+            config.mkdir()
+            csc = Path(os.environ['SystemRoot']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+            adapter = folder / 'KitWebPlayer.exe'
+            result = subprocess.run(
+                [csc, '/nologo', '/target:winexe', '/main:WebPlayerProbe', '/out:' + str(adapter),
+                 ROOT / 'src/web-player/WebPlayer.cs', ROOT / 'tests/fixtures/web_player_probe.cs'],
+                cwd=folder, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
+            self.assertEqual(result.returncode, 0, (result.stdout, result.stderr))
+            (folder / 'mpvnet.exe').write_bytes(adapter.read_bytes())
+            url = 'https://www.bilibili.com/video/BV1xx411c7mD/?p=2&t=17'
+            status = run_web_adapter(adapter, url, config)
+            error = folder / 'error.txt'
+            self.assertEqual(status, 0, error.read_text(encoding='utf-8') if error.exists() else '')
+            captured = folder / 'capture.txt'
+            deadline = time.monotonic() + 5
+            while not captured.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertEqual(captured.read_text(encoding='utf-8').splitlines(), [str(config), url])
 
     def test_missing_installer_explains_how_to_retry(self):
         self.check_launcher(None, 1, '找不到安装程序。请解压完整的安装包，然后重试。')

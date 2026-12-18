@@ -16,10 +16,40 @@ mpv.net 承载播放器窗口、原生菜单和 libmpv；`config/` 安装到播�
 | 截图与片段 | [capture-controls.lua](../config/scripts/capture-controls.lua)以 `-PayloadPath` 调用 [capture-media.ps1](../config/helpers/capture-media.ps1)，将结果发布给控制栏 | Lua 持有 A/B、媒体代次、忙状态、所选格式和最近结果；helper 管理本次输出、FFmpeg 及临时文件；[单格式导出](../tests/test_capture_single_format.py) |
 | 画面增强 | [enhancement-controls.lua](../config/scripts/enhancement-controls.lua)接收 `set-preset`，发布 `user-data/mpvnet/enhancement` | 实例保留选择，每个媒体重新捕获基准；写入受控属性失败时尝试回滚；[增强回归](../tests/test_enhancement_controls.py) |
 | 外部组件与本机路径 | [mpvnet-paths.lua](../config/script-modules/mpvnet-paths.lua)读取可选路径；[thumbfast.lua](../config/scripts/thumbfast.lua)管理缩略图子进程；[弹幕入口](../config/scripts/bilibiliAssert/main.lua)调用随包转换器 | 本机路径文件属于用户；缩略图及弹幕任务由各自组件清理，弹幕使用独立副字幕轨；[弹幕转换](../tests/test_danmaku.py)，第三方边界见 [LICENSES](../LICENSES.md) |
-| 安装与恢复 | [installer.ps1](../tools/installer.ps1)和 [maintain.ps1](../tools/maintain.ps1)共用 [maintenance.psm1](../tools/maintenance.psm1)，复用目录识别、安装、旧版备份与恢复模块 | 安装包 manifest、目标 receipt、备份和未完成操作日志分别保存包内容、安装身份与恢复状态；[目标识别](../tests/test_install_targets.py)、[旧版备份](../tests/test_legacy_backup.py)、[维护事务](../tests/test_maintenance.py)、[用户状态保留](../tests/test_user_settings_upgrade.py) |
-| 构建与发行准备 | [build-package.py](../dev-tools/build-package.py)按 [package-map.json](../dev-tools/package-map.json)生成包及 manifest；[prepare-release.py](../dev-tools/prepare-release.py)检查并生成 ZIP | 两入口共用 [package_lib.py](../dev-tools/package_lib.py) 的 `stage_package`／`package_zip`，分别负责目录写入和 ZIP 创建；显式清单决定交付范围，开发文档与测试不入包；[构建回归](../tests/test_package_build.py) |
+| 安装与恢复 | [Inno Setup 向导](../src/inno-installer/setup.iss)、[展开包窗口](../tools/installer.ps1)和 [maintain.ps1](../tools/maintain.ps1)共用 [maintenance.psm1](../tools/maintenance.psm1)，复用目录识别、安装、旧版备份与恢复模块 | 安装包 manifest、目标 receipt、备份和未完成操作日志分别保存包内容、安装身份与恢复状态；[目标识别](../tests/test_install_targets.py)、[旧版备份](../tests/test_legacy_backup.py)、[维护事务](../tests/test_maintenance.py)、[用户状态保留](../tests/test_user_settings_upgrade.py) |
+| 构建与发行准备 | [build-portable-release.py](../dev-tools/build-portable-release.py) 生成完整离线 EXE。[build-package.py](../dev-tools/build-package.py) 和 [prepare-release.py](../dev-tools/prepare-release.py) 生成配置包及测试 ZIP | [package-map.json](../dev-tools/package-map.json) 列出随包文件，[package_lib.py](../dev-tools/package_lib.py) 校验路径、预编译资产和文档。上游附件另按固定摘要校验，见[安装与恢复](#安装与恢复)和[构建回归](../tests/test_package_build.py) |
 
 ## 配置与状态所有权
+
+### 网络播放
+
+mpv 持有真实队列、轨道和缓存。yt-dlp 与 mpv 内置的 ytdl_hook 负责取流。套件识别分享来源，在当前队列项上应用用户选择，并通过现有播放列表和反馈入口报告结果。
+
+默认 ModernZ 控制栏观察两个独立的实例属性。`user-data/mpvnet/web-resume-available` 由网页续看模块根据已加载的点播来源发布，分 P 或分集目录仍在点击时查询。在线选轨模块通过 `user-data/mpvnet/online-quality` 一次发布当前解码档位、可选高度和修订号。当前解码高度须匹配所选版本，且至少有两个档位可重新取流。控制栏悬停浮层和“更多”子页共用这份列表，通过 `track_selection` 的 `set-online-quality` 消息提交修订号和目标高度。选轨模块核对当前队列项与档位后执行原有切换流程。媒体结束时两项状态清空。
+
+| 职责 | 维护位置与约定 |
+| --- | --- |
+| 识别网址 | [web-source.lua](../config/script-modules/web-source.lua) 解析 HTTP(S) 输入，返回站点、内容 ID 和适用的规范页、分 P、起点。B 站投稿保留 BV 或 av 身份，分 P 目录按对应的 bvid 或 aid 查询。直接粘贴带简繁中文路径的观看页时，仅从本次取流地址去除语言前缀，原队列网址和查询参数保留。短链参数逐项优先于跳转目标。YouTube 直播分享链接可用于取流，只有观看页或单视频短链提供网页接续目标。此模块不读播放器状态，也不联网。 |
+| 准备本次取流 | [playback-feedback.lua](../config/scripts/playback-feedback.lua) 在 `on_load` 中先解析分享链接。B 站短链用系统 curl 限时四秒读取一次跳转，确认目标后只改本次取流地址。普通投稿和具体分集可设置条目起点，已有起点或显式设置优先。YouTube 按原网址[查询系统 HTTP 代理](../config/helpers/system-http-proxy.ps1)，限时四秒，仅设置本条的 `http-proxy` 与 `ytdl-raw-options.proxy`，尊重显式代理。 |
+| 从网页接手 | [随包预配置脚本](../config/browser/external-player.user.js)生成观看页地址，按站点携带当前分 P、分集、YouTube 片单和进度。安装器新建的 Handler 映射通过 [KitWebPlayer](../src/web-player/WebPlayer.cs) 打开播放器。原版 External Player 的[手工播放事件](../config/browser/youtube-play-event.txt)单独维护。 |
+| 页面偏好 | 脚本声明 `@sandbox DOM`，独立 iframe 隔开网页快捷键，设置控件放在其封闭的 Shadow DOM 中。拖动只写 `buttonPosition`，读取坐标时兼容原 `preferences`。面板保存时以打开时的快照为基准，将改动与最新偏好按字段合并，同一字段冲突时提示重新核对。内置预设按 `presetId` 识别，自定义预设按 `eventId` 识别。 |
+| 自动接手 | 每个标签页只绑定一次常驻事件。自动接手按观看项等待正片就绪，最多 60 秒，换片或主动点击时撤销待发请求。优先核对 YouTube 视频 ID，无法获取时参考媒体元素、来源、重新加载和进度变化。如果先加载新媒体，脚本会把随后 2.5 秒内的地址变化视为同一次换片。 |
+| 自定义播放事件 | 只从管理面板编写的 `playEvent:<预设 ID>` 字符串或只读的旧版 `config` 中取出。旧预设按原始位置生成 ID，新预设创建时分配 UUID，改名保留该 ID。运行时显式传入播放上下文，代码在保存偏好的词法作用域之外执行。 |
+| 回到网页 | [web-resume.lua](../config/script-modules/web-resume.lua) 在点击时记录队列 ID、路径和位置。菜单、快捷键与控制栏共用本条加载后确认的点播状态。系统接受打开请求且仍在原条目时才暂停。B 站 CDN 来源只采信与本条关联的来源页和 CID。分 P 不明时查投稿目录，季页按 CID 在正片和附加分集中唯一匹配 EP。换片或退出即取消。 |
+| 粘贴和展开队列 | [输入 helper](../config/helpers/playlist-input.cs)逐行识别分享文案、HTTP(S) 网址和完整 BV 号，在去重前标记多条粘贴。[队列输入模块](../config/script-modules/playlist-input.lua)复核快照后提交。“粘贴网址”单条替换，多条在空队列开始播放或向已有队列追加。多条粘贴和从剪贴板显式追加的 HTTP(S) 网址均用 M3U 片段导入，靠 mpv 的 `playlist-path` 保留片单来源，去重或移除后只剩一条仍按片单处理。 |
+| 选择在线版本 | [online-tracks.lua](../config/script-modules/online-tracks.lua) 从[当前取流结果](../config/script-modules/ytdl-result.lua)提取格式说明，按高度、语言和用途供原轨道面板选择。它只记成功手选的维度，下一项独立匹配画质和配音，缺少时回到该项默认。记录手选时所在队列的条目 ID，队列数量变化或加载新的条目时核对。只要保留一个原条目，移除当前集也能沿用偏好。整张队列被替换或进入空闲即清除偏好。 |
+| 断点与直播重进 | [network-resume.lua](../config/script-modules/network-resume.lua)只保留本实例一个恢复目标，绑定原队列 ID 和网址。可定位且时长已知的直链保留中断位置，B 站普通投稿还需核对同一 BV 和分 P 的单视频提取结果。直播只保留队列身份，重进时由来源决定起点。 |
+| 直播诊断 | [live-playback.lua](../config/script-modules/live-playback.lua)为每次中断最多查询一次。[B 站房间](../config/script-modules/bilibili-live.lua)按房间号核对。YouTube 须由同一视频的 `is_live` 结果确认正在直播，查询复用本条的解析器和代理，最多等十二秒。恢复、换片或退出时取消查询。预定开播、未开播和回放不可用的错误行在卸载时按提取器和内容 ID 匹配。 |
+
+**来源关联。** 播放脚本在单文件选项生效前记录进程继承的 CID。初始输入可使用启动时传入的值，后续输入须有本条提供的 CID，或仍与先前确认的媒体和来源相符。只保存当前来源关联，不保留请求头。
+
+**队列展开。** 加载前用 `user-data/mpvnet/web-queue-source` 标记独立打开的单条输入。队列层在 `on_preloaded` 读取[B 站目录](../config/script-modules/bilibili-catalog.lua)或 [YouTube 目录](../config/script-modules/youtube-catalog.lua)。BV 按分 P 排列，EP 只取顶层正片并唯一匹配当前集，YouTube 普通公开列表先核对索引处的视频 ID，否则要求 ID 唯一。确认队列快照仍有效，才在原项前后插入带标题的 M3U 片段。原项保留地址、暂停状态和文件选项。已有片单沿用指定顺序，目录不可用时继续原项。
+
+**片段导出。** 在 B 点读取当前选轨和生效的 HTTP 代理。普通输入及外挂轨使用各自的源文件和流编号。对于 yt-dlp 的分离音视频，核对本次提取的两路直链与播放器实际打开的并行 EDL，按各输入内唯一的视频或音频流交给 FFmpeg。带剪辑时间线或轨道对应不明时保留 A 点。代理和请求头仅应用于 HTTP(S) 输入。
+
+**重载顺序。** 选轨在内置 ytdl_hook 前设置本条格式，预加载时恢复位置，播放开始后核对实际格式和解码结果，失败最多回退一次。手动添加的外挂轨道会阻止此次切换。弹幕脚本只为随媒体自动加载的轨道发布 `user-data/mpvnet/danmaku/reloadable-track`，销毁时清除。点播断点在 `on_preloaded` 的选轨钩子之后复核身份并设置起点。若选轨在第一帧前再次重开同一条目，断点可传到这次加载。切换条目、停止后进入空闲或恢复播放会结束这次传递。媒体已卸载时，点播保留提前结束的末项供显式重试。距片尾约两秒、限时、限帧或倒放沿用普通重载。
+
+**反馈。** 网络错误只在结束事件与加载的条目 ID 匹配时使用该条的提示。正时长的网络媒体开始播放后，`paused-for-cache` 持续约一秒且用户未暂停时发布缓冲状态。恢复供数、暂停、条目结束或退出时清除。YouTube 直播停止后使用 `user-data/mpvnet/feedback/live` 持续显示复核结果，指定播放终点、时长或帧数时略过复核。缓存与播放进度仍归 mpv。
 
 ### 显式文件输入
 
@@ -57,7 +87,7 @@ mpv.net 承载播放器窗口、原生菜单和 libmpv；`config/` 安装到播�
 
 [feedback-osd.lua](../config/scripts/feedback-osd.lua)继续通过既有`feedback_osd/show(text, seconds)`接收短消息，先暂时撤下自身持续文字，再交给原生`mp.osd_message`；秒数校验与持续槽顺序取自同一反馈Module。尚未发布`user-data/mpvnet/feedback/ready=true`时，客户端直接用原生短消息回退。原有未纳入该协议的3秒错误和20秒属性详情不变，不增加通用事件总线或动态槽注册。
 
-持续状态分别由Capture写`user-data/mpvnet/feedback/capture`、字幕控制器写`subtitle`，只包含固定中文及字幕数值，不含媒体路径。导出开始／终止更新Capture槽；换媒体不取消已有导出。字幕进入／调整更新字幕槽，退出／还原／媒体结束清除；模式外单次调整只显示短消息。显式进入或调整也发送短反馈以即时替换上一条，随后同一状态保留。弹幕控制器另写`danmaku`槽，沿已有请求代次从加载持续到成功／失败；换媒体、主动替换或退出取消时清除，旧回调只清理其自己的输出，不能清掉新状态。加载成功提示不等于存在可见弹幕；原自动显示与最小数量条件保持。各槽按导出、弹幕、字幕顺序组合，真实任务与媒体状态仍属于原模块。
+持续状态分别由Capture写`user-data/mpvnet/feedback/capture`、字幕控制器写`subtitle`，只包含固定中文及字幕数值，不含媒体路径。导出开始／终止更新Capture槽；换媒体不取消已有导出。字幕进入／调整更新字幕槽，退出／还原／媒体结束清除；模式外单次调整只显示短消息。显式进入或调整也发送短反馈以即时替换上一条，随后同一状态保留。弹幕控制器另写`danmaku`槽，沿已有请求代次从加载持续到成功／失败；换媒体、主动替换或退出取消时清除，旧回调只清理其自己的输出，不能清掉新状态。加载成功提示不等于存在可见弹幕；原自动显示与最小数量条件保持。各槽按直播、缓冲、导出、弹幕、字幕顺序组合，真实任务与媒体状态仍属于原模块。
 
 协调器借用原生`osd-msg1`承载持续文字，保留并拼接用户原值；临时隐藏时恢复原值。只在当前值仍等于自己上次写入的值时恢复，外部改动后本轮停止写入，所有持续槽清空后才允许新一轮借用。`osd-level`不为1、控制台或自有选择器打开时只让出自身持续文字，不改用户OSD等级。重复短消息使旧计时回调失效；任务结束后计时器不得恢复已清除状态；退出仅清理自有计时和选项借用。
 
@@ -65,7 +95,7 @@ mpv.net 承载播放器窗口、原生菜单和 libmpv；`config/` 安装到播�
 
 ### 轨道、章节与音频设备选择器
 
-[track-selector.lua](../config/script-modules/track-selector.lua)共用Lua/ASS绘制、搜索与临时输入；[track-selection.lua](../config/scripts/track-selection.lua)单实例持有面板类型、媒体／会话代次及aid或sid提交。音轨只读audio轨，普通字幕排除弹幕；提交前重新验证轨道ID，id=0或再次选中当前轨都写对应属性no，不改mute、volume、audio-device、secondary-sid或配置文件。
+[track-selector.lua](../config/script-modules/track-selector.lua)共用Lua/ASS绘制、搜索与临时输入；[track-selection.lua](../config/scripts/track-selection.lua)单实例持有面板类型、媒体／会话代次及aid或sid提交。独立轨道面板与“全部轨道”共用当前轨道的判断。选轨属性为 `auto` 时，从 `current-tracks` 取实际轨道 ID，显示和提交时使用同一规则。音轨只读 audio 轨，普通字幕排除弹幕；提交前重新验证轨道ID，id=0或再次选中当前轨都写对应属性no，不改mute、volume、audio-device、secondary-sid或配置文件。
 
 `track_selection/select-chapter`复用同一面板实例和输入，章节采用38高单行与右对齐起始时间，不显示关闭轨道项。UI条目id为原chapter-list索引+1，提交写0基chapter，重复选择当前章仍写入以回到章首。控制层保留章节time/title顺序快照，列表通知不自动把新条目映射给旧输入；提交发现任何变化时先刷新快照和面板、返回重选提示，下一次明确选择才可提交。chapter观察更新当前标记，duration只改变时间格式，媒体切换使旧回调失效；不改变原上一／下一章或时间轴预览行为。
 
@@ -99,11 +129,11 @@ mpv.net 承载播放器窗口、原生菜单和 libmpv；`config/` 安装到播�
 
 [watch-later-store.ps1](../config/helpers/watch-later-store.ps1)以异步只读子进程扫描一层目录，不落盘副本；单文件读锁取得UTF-8字节与mtime，结果经stdout传回。目录缺失、空目录、没有媒体路径、读取失败分别展示；部分文件失败保留可读项并提示。限制2048文件、单文件64KiB与总读取2MiB，超限明确拒绝或部分提示，不截断成可提交内容；跳过文件重解析点。目录改变、工作目录改变和会话退休防止旧读取结果覆盖当前面板；无法确定的跨盘相对目录拒绝读取。选择器不直接删改保存文件，恢复后由核心正常消费不属于选择器的清理动作。
 
-`track_selection/select-subtitle-line`承接Alt+S、菜单与稳定动作subtitle.select-line，复用章节式单行布局。新增[subtitle-lines.lua](../config/script-modules/subtitle-lines.lua)读取当前主字幕来源，以本机已配置FFmpeg或PATH中的ffmpeg异步导出LRC；内嵌/外挂优先使用真实ff-index，缺失时按内嵌字幕顺序或外挂首字幕流回落，不假设sid-1就是流序号。来源签名包含媒体/轨道/格式/映射/外挂路径及可取得的本地文件元数据；不写字幕文件，不把FFmpeg诊断中的地址或字幕内容写入日志。
+`track_selection/select-subtitle-line`承接Alt+S、菜单与稳定动作subtitle.select-line，复用章节式单行布局。新增[subtitle-lines.lua](../config/script-modules/subtitle-lines.lua)读取当前主字幕来源，按本机指定路径、配置目录专用副本、PATH 的顺序查找 FFmpeg，异步提取 LRC；内嵌/外挂优先使用真实ff-index，缺失时按内嵌字幕顺序或外挂首字幕流回落，不假设sid-1就是流序号。来源签名包含媒体/轨道/格式/映射/外挂路径及可取得的本地文件元数据；不写字幕文件，不把FFmpeg诊断中的地址或字幕内容写入日志。
 
 LRC沿原生按整数秒定位，清理HTML/ASS文本格式及绘图，按时间排序，同秒不同文本保留出现顺序、相同文本去重，逐行绑定时间防错配。列表当前标记是time-pos减当前sub-delay之前的参考行，不承诺字幕此刻可见；首批定位到参考附近，后续标记更新保留搜索/滚动/提示。提交重查来源，使用最新延迟；纯音频或静态画面沿原生加0.1秒，负目标夹到0以避免mpv从片尾倒算。取消不seek，不改字幕轨或显隐。
 
-提取最多30秒、8MiB输出和10000行，超限拒绝不把截断内容作为完整列表。无主字幕、图形字幕、空文本、缺FFmpeg、读取失败分别反馈；不增加OCR。关闭、切主字幕/媒体或新面板取消自有任务和计时器，代次与任务身份同时屏蔽过期回调；time-pos/sub-delay观察只在面板期存在。可观察的本地文件元数据变化会刷新，远端同地址内容变化及同元数据本地替换无法可靠识别；网络认证与可读取性受既有FFmpeg能力限制，不追加转发凭据。
+提取最多30秒、8MiB输出和10000行，超限拒绝不把截断内容作为完整列表。无主字幕、图形字幕、空文本、缺FFmpeg、读取失败分别反馈；不增加OCR。关闭、切主字幕/媒体或新面板取消自有任务和计时器，代次与任务身份同时屏蔽过期回调；time-pos/sub-delay观察只在面板期存在。可观察的本地文件元数据变化会刷新，远端同地址内容变化及同元数据本地替换无法可靠识别；HTTP(S) 输入沿用当前条目不含凭据的 HTTP 代理。本地字幕文件不传代理，不追加转发凭据。
 
 `track_selection/select-binding`替代执行式快捷键选择器，与设置中心的绑定编辑用途分开。[bindings-data.lua](../config/script-modules/bindings-data.lua)读取本实例input-bindings，按原生规则在priority>=0的条目中，每键优先强绑定、同强弱时取较高优先级；胜出ignore或非法命令遮住弱项而不提供可执行行。快照按键排序，行ID只在本次面板有效，名称可使用快捷键模型的静态中文标签，未知动作显示原命令；标签不重写执行目标，命令与键名均可查找。
 
@@ -193,17 +223,29 @@ JSON 请求校验、路径检查及原子写入由 [user-preferences-storage.cs]
 
 画面页的`enhancement.default-preset`复用schema 1用户设置，只有现有五档稳定ID。增强模块通过`initialize_on_ready`消费设置控制层不可变的首次读取快照，持有本实例启动选择；保存、修复首次失败的配置和其他实例同步均只影响后续实例。启动快照晚于首媒体时可应用一次，但不覆盖已经成功的手动选择。设置的有效值表示本实例启动选择，播放中的实际效果仍由`user-data/mpvnet/enhancement`的desired、applied与available表示；HDR禁用、媒体基准和错误恢复沿既有实现。
 
+## 安装与恢复
+
 安装计划绑定目标目录、包内容、受管文件和恢复记录。统一维护入口的 `Apply`、`Restore`、`Recover` 都要求本次预览的校验值，持锁后再次核对。写入前保存真实备份与日志；恢复只接受日志中记录的操作前后字节，额外修改会阻止恢复。哈希用于一致性检查，不提供对恶意重写整套本地记录的认证。
 
-[完整候选构包入口](../dev-tools/build-portable-release.py)将 kit 白名单、[上游版本记录](../tools/portable-release.json)和原版 ZIP 纳入同一 manifest。配置收据只管理 `config/` 的运行文件。已有播放器走统一维护流程，完整包在计划阶段和执行复检时核对宿主与核心。
+[完整离线包构建入口](../dev-tools/build-portable-release.py)将 kit 白名单、[上游版本记录](../tools/portable-release.json)和原版 ZIP 纳入同一 manifest。完整包另带固定摘要的 yt-dlp。配置收据只管理 `config/` 的运行文件。网页解析器由安装器在配置事务成功后按需独立补装，复用原子新建操作。已有副本、自行更新或还原配置均不转移其所有权。配置已就绪时补装只写解析器，不创建新收据；补装失败可重新检查并重试。已有播放器走统一维护流程，完整包在计划阶段和执行复检时核对宿主与核心。
 
-[离线安装 EXE](../src/offline-installer/Program.cs)内嵌完整包和其 SHA-256。它验证内嵌数据，在本次调用独有的临时目录展开内容，直接启动系统 Windows PowerShell 运行包内的图形安装器，并等待窗口退出。临时内容只服务本次运行，播放器、个人配置及备份由原有维护模块在各自的目标目录管理。高级入口 `--extract` 将同一份内容保存在用户指定的新目录，供命令行维护和离线核验使用。
+[Windows 完整离线安装向导](../src/inno-installer/setup.iss)使用 Inno Setup 的目录、组件、进度和完成页。构建器将一份含 manifest 的 ZIP 和校验摘要编进 EXE；向导调用[维护入口](../tools/inno-maintenance.ps1)校验并展开到本次运行的独立目录。`--extract` 可把相同内容展开到尚不存在的本地绝对路径。标准安装窗口通过命名参数传递所选目录与组件，通过私有临时文件读取计划、令牌与执行结果。
+
+完整包在 `installer-home.psm1` 将用户选择和既有维护计划组合。普通安装与更新直接执行，恢复仍复核原事务令牌。安装器在当前用户的 `%LOCALAPPDATA%/mpvnet-kit/installer.json` 中单独保存最近目录，按播放器路径与配置目录共同识别组件选择和确认保留的网页关联。旧记录兼容安装根目录和 `player` 子目录。多份记录优先匹配当前生效的站点指南，不能唯一确定时提示用户核对，在保存时合并。独立工具在 kit 配置事务后补齐，再运行安装包可以接续。便携构建的 `tools/portable-release.json` 和 manifest 共同校验随包附件。
+
+Inno 完成页和可选的桌面快捷方式共用 [KitPlayerLaunch](../src/player-launch/PlayerLaunch.cs)。[快捷方式模块](../tools/installer-shortcuts.psm1)保存与维护目标匹配的播放器和配置路径。启动程序只在播放器子进程的环境中设置 `MPVNET_HOME`。
+
+[网页关联模块](../tools/browser-connection.psm1)维护当前 Windows 用户的 `ush` 协议和 Handler 中的 `MPVNET` 映射。新建映射指向播放器旁的 `KitWebPlayer.exe`。安装器在 `HKCU\Software\mpvnet-kit\WebPlayer` 中按播放器完整路径记录配置目录。适配器校验观看页地址和同目录 `mpvnet.exe` 的摘要，再仅在适配器进程内设置 `MPVNET_HOME`，由播放器继承。这样无需把浏览器传来的环境变量复制到 .NET Framework 的字典中，可兼容 `Path` 与 `PATH` 同时存在的环境。原播放器仍在时可以保留映射与配置绑定，独立补齐 kit 私有目录中缺失的 Handler 和协议注册。目标消失后重新询问，用户明确改用本次播放器才切换关联。
+
+安装或更改网页组件时，同一模块根据所选站点生成指南和用户脚本，存放在配置目录的 `kit-tools/browser/<摘要>/` 下。安装结果返回生成的指南路径。维护计划同时核对指南、脚本和 `kit-tools/browser/selected.txt`，补齐缺失文件后再更新站点指针。只补建桌面快捷方式时也沿用同一份指南。播放器帮助菜单通过站点指针查找配套文件，缺失时提示补装。没有生成站点目录时才打开配置目录的 `browser/guide.html`。
 
 [新装模块](../tools/portable-install.psm1)校验空目录与附件，在暂存位置解压后将官方程序一次移动到最终的 `player/`。根目录的 `Play.cmd` 仅为启动的子进程指定便携配置。安装器识别此入口后也使用同一配置路径，再在最终目录执行普通 kit 安装事务。若此时 kit 安装中断，可选择已经就位的 `mpvnet.exe` 接续检查或恢复。还原按 kit 收据执行，原版播放器与启动入口保留。窗口与命令行均调用这些计划和事务。
 
 统一维护与当前随包旧install／restore的写入共用`common.psm1`的目标互斥锁，目录句柄仍只负责防路径替换。旧入口在取得互斥后、目录保护后拒绝待恢复标记（包括no-op Apply）；不解析或清理新版日志。旧Restore在锁内读取状态摘要并复核活动收据和文件，写入前拒绝不得修改备份状态。CLI参数、收据格式和正常还原语义保持；用户仍须自行关闭受影响播放器。
 
 ## 辅助进程与生命周期
+
+截图、播放列表侧窗、设置和快捷键控制层通过共享的 `mpvnet-paths.lua` 选择请求目录。它先取非空的 `TMP`，再取 `TEMP`，与 Windows helper 对请求文件的目录校验一致。请求文件的命名、读写和清理仍由各自的会话负责。
 
 ### 更新检查
 
@@ -219,11 +261,11 @@ JSON 请求校验、路径检查及原子写入由 [user-preferences-storage.cs]
 
 版本取当前实例的`user-data/frontend/version`、`mpv-version`与`ffmpeg-version`，MediaInfo版本及各文件最后修改日期读取父进程程序所在目录。读取失败明确显示“未能读取”，不使用固定版本；原mpv.net 7.1.2关于窗的版权和GPL v2信息完整保留。自有窗口属于父播放器但不禁用播放器，不发起联网或打开外部链接；高级用户直接调用宿主底层命令仍可用。验证模式不创建句柄、计时器或显示窗口。
 
-安装器继续由`tools/installer.ps1`持有检查计划、后台runspace、忙状态及Apply／Restore／Recover调用；[installer-ui.cs](../tools/installer-ui.cs)仅提供WinForms窗口、按钮、可选择的深色文本框和确认窗。主区显示目标、状态及一句说明，完整检查结果默认收起；右侧主按钮按状态选择播放器、执行、重新检查或完成关闭，还原独立位于左侧。安装器保留独立任务栏、双向缩放与最小化／最大化；确认窗归属于安装器，默认取消，Esc／关闭取消，摘要与可展开的完整详情分别滚动，按钮固定在右侧。确认期间禁止重入和重新检查，确认返回OK后仍走原计划token复核，核心维护模块未移入界面层。界面构建失败继续保留系统MessageBox兜底。
+展开包的 WinForms 兼容入口由`tools/installer.ps1`持有检查计划、后台runspace、忙状态及Apply／Restore／Recover调用；[installer-ui.cs](../tools/installer-ui.cs)仅提供WinForms窗口、按钮、可选择的深色文本框和确认窗。旧配置包主区显示目标、状态及一句说明，完整检查结果默认收起；右侧主按钮按状态选择播放器、执行、重新检查或完成关闭，还原独立位于左侧。安装器保留独立任务栏、双向缩放与最小化／最大化；确认窗归属于安装器，默认取消，Esc／关闭取消，摘要与可展开的完整详情分别滚动，按钮固定在右侧。确认期间禁止重入和重新检查，确认返回OK后仍走原计划token复核，核心维护模块未移入界面层。界面构建失败继续保留系统MessageBox兜底。
 
 `KitInstallerTextBox`保留原生Edit的文本选择和复制，以自有细滚动条替代亮色系统条；滚动范围使用EM_GETRECT和实际视觉行间距，不能以Font.Height近似高DPI下的原生行高。确认文本只统一换行用于显示，不修改来源内容。安装计划的releaseNotice按字典成员读取并纳入确认正文；不能用PSObject.Properties判断字典键。此层继续采用现有system-aware DPI，不承诺真实跨屏缩放已验证。
 
-发行包可包含`docs/upgrade-notice.txt`。包读取器只从已通过manifest摘要校验的字节读取该提示，最大4096字节；缺少提示的旧包保持兼容。维护计划通过`releaseNotice`传给图形安装器与命令行文本输出：更新确认摘要直接展示，首次安装可在确认详情中展开；恢复／还原不展示升级提示。此展示字段不改变安装、备份、冲突保护或事务顺序。
+发行包可包含`docs/upgrade-notice.txt`。包读取器只从已通过manifest摘要校验的字节读取该提示，最大4096字节；缺少提示的旧包保持兼容。独立配置包的确认窗口和命令行可读取旧包的 `releaseNotice`。Inno 向导只显示本次安装操作所需的信息。此展示字段不改变安装、备份、冲突保护或事务顺序。
 
 `maintenance.psm1`的`Get-KitMaintenanceReason`统一给维护计划、图形失败摘要和CLI文本输出提供中文原因；含中文路径的英文诊断仍需转换。图形详情及CLI显式`-Details`保留必要的原始技术诊断，JSON错误字段保持原契约。此函数仅负责展示，不改变错误判断、写入或恢复流程。
 

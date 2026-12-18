@@ -1445,7 +1445,7 @@ local function set_popover(name)
         set_virt_mouse_area(0, 0, osc_param.playresx, osc_param.playresy, "showhide")
         set_virt_mouse_area(0, 0, 0, 0, "showhide_wc")
     end
-    if name == "speed" or name == "copy_clip" or name == "enhancement" or name == "more" then
+    if name == "online_quality" or name == "speed" or name == "copy_clip" or name == "enhancement" or name == "more" then
         mp.add_forced_key_binding("ESC", "local-speed-popup-escape", function()
             close_popover()
             request_tick()
@@ -2145,7 +2145,7 @@ local function render_elements(master_ass, osc_vis, wc_vis)
                 -- mouse down styling
                 if element.styledown then
                     local down_style = osc_styles.element_down
-                    if element.name == "title" or element.name == "chapter_title" or element.name == "time_codes" or element.name == "speed" or element.name == "enhancement" or element.name == "cache_info" then
+                    if element.name == "title" or element.name == "chapter_title" or element.name == "time_codes" or element.name == "speed" or element.name == "online_quality" or element.name == "enhancement" or element.name == "cache_info" then
                         down_style = down_style:gsub("\\fscx%d+\\fscy%d+", "")
                     end
                     style_ass:append(down_style)
@@ -2410,7 +2410,7 @@ local function render_elements(master_ass, osc_vis, wc_vis)
             local hoverstyle = button_lo.hoverstyle
             if hovered and (hover_effects.size or hover_effects.color) then
                 -- remove font scale tags for these elements, it looks out of place
-                if element.name == "title" or element.name == "time_codes" or element.name == "chapter_title" or element.name == "cache_info" or element.name == "speed" or element.name == "enhancement" then
+                if element.name == "title" or element.name == "time_codes" or element.name == "chapter_title" or element.name == "cache_info" or element.name == "speed" or element.name == "online_quality" or element.name == "enhancement" then
                     hoverstyle = hoverstyle:gsub("\\fscx%d+\\fscy%d+", "")
                 end
                 elem_ass:append(hoverstyle .. buttontext)
@@ -2681,7 +2681,7 @@ function responsive_osc.entries(page)
     if page == "root" then
         for _, item in ipairs(r.overflow) do
             local name, label = item.name, item.label
-            local complex = name == "vol_ctrl" or name == "speed" or name == "enhancement" or name == "screenshot" or name == "sub_track"
+            local complex = name == "vol_ctrl" or name == "online_quality" or name == "speed" or name == "enhancement" or name == "screenshot" or name == "sub_track"
             local source = r.sources[name]
             list[#list + 1] = {name = name, label = label .. (complex and "  ›" or ""),
                 enabled = source.enabled, reason = source.nothingavailable,
@@ -2690,6 +2690,8 @@ function responsive_osc.entries(page)
                 end,
                 source = source}
         end
+    elseif page == "online_quality" then
+        return r.quality_entries
     elseif page == "vol_ctrl" then
         list[#list + 1] = {label = locale.volume, kind = "volume", enabled = r.sources.vol_ctrl.enabled}
         action("静音 / 取消静音", "vol_ctrl", "mbtn_left_up", true)
@@ -2920,7 +2922,7 @@ local function setup_local_popovers()
         local ax1, ay1, ax2, ay2 = get_hitbox_coords(g.x, g.y, g.an, g.w, g.h)
         width = math.min(width, math.max(1, osc_param.playresx - 16))
         height = math.min(height, ay1 - 8)
-        if height < 60 then return end
+        if height < (name == "online_quality" and 32 or 60) then return end
         local x = limit_range(8, osc_param.playresx - width - 8, g.x - width / 2)
         local y = ay1 - height
         local popup = {anchor = anchor, body = {x1 = x, y1 = y, x2 = x + width, y2 = ay1},
@@ -2968,24 +2970,58 @@ local function setup_local_popovers()
         end
         ne.eventresponder.mouse_move = set_from_mouse
     end
+    local function preset_row(name, i, center_x, center_y, row_width, row_height)
+        local ne = new_element("popover_" .. name .. "_" .. i, "button")
+        ne.popover, ne.hover_pad = name, 0
+        local lo = add_layout(ne.name)
+        lo.geometry = {x = center_x, y = center_y, an = 5, w = row_width, h = row_height}
+        lo.layer, lo.style = 82, osc_styles.time
+        lo.button.hoverstyle = osc_styles.element_hover:gsub("\\fscx%d+\\fscy%d+", "")
+        return ne
+    end
+    local anchor = elements.online_quality
+    if anchor and anchor.visible and anchor.layout then
+        local entries = state.responsive.quality_entries
+        -- Keep the entire list within the lower mouse-move region, including its scroll footer.
+        local top = anchor.layout.geometry.y - anchor.layout.geometry.h / 2
+        local room = top - osc_param.areas.showhide[1].y1
+        local footer = #entries * 32 > room and 20 or 0
+        local count = math.min(#entries, math.max(1, math.floor((room - footer) / 32)))
+        popup, x, y, width, height = panel("online_quality", "online_quality", 76, count * 32 + footer)
+        if popup then
+            local offset = 0
+            for i, entry in ipairs(entries) do
+                if entry.selected then offset = math.max(0, math.min(i - 1, #entries - count)); break end
+            end
+            for i = 1, count do
+                local row = preset_row("online_quality", i, x + width / 2, y + (i - 0.5) * 32, width - 12, 32)
+                row.content = function()
+                    local entry = entries[offset + i]
+                    return (entry.selected and "{\\1c&HBB8712&}" or "") .. entry.label
+                end
+                row.eventresponder.mbtn_left_up = function() entries[offset + i].run() end
+            end
+            if footer > 0 then
+                local range = preset_row("online_quality", "range", x + width / 2, y + height - footer / 2, width, footer)
+                range.content = function()
+                    return string.format("{\\fs12\\1c&HBBBBBB&}%d–%d/%d", offset + 1, offset + count, #entries)
+                end
+                popup.background.eventresponder.wheel_up_press = function() offset = math.max(0, offset - 1) end
+                popup.background.eventresponder.wheel_down_press = function() offset = math.min(#entries - count, offset + 1) end
+            end
+        end
+    end
     popup, x, y, width, height = panel("speed", "speed", 76, 192)
     if popup then
         for i, entry in ipairs({{2, "2.0"}, {1.5, "1.5"}, {1.25, "1.25"}, {1, "1.0"}, {0.75, "0.75"}, {0.5, "0.5"}}) do
             local preset, label = entry[1], entry[2]
-            local ne = new_element("popover_speed_" .. i, "button")
-            ne.popover = "speed"
+            local ne = preset_row("speed", i, x + width / 2, y + (i - 0.5) * height / 6, width - 12, height / 6)
             ne.content = function()
                 local selected = state.speed == preset
                 return (selected and "{\\1c&H" .. osc_color_convert("#1287bb") .. "&}" or "") .. "× " .. label
             end
             ne.eventresponder.mbtn_left_up = function() mp.commandv("script-message-to", "playback_feedback", "set-speed", preset) end
             ne.eventresponder.mbtn_right_down = function() mp.commandv("script-message-to", "playback_feedback", "set-speed", 1, "quiet") end
-            local lo = add_layout(ne.name)
-            lo.geometry = {x = x + width / 2, y = y + (i - 0.5) * height / 6, an = 5, w = width - 12, h = height / 6}
-            lo.layer = 82
-            lo.style = osc_styles.time
-            lo.button.hoverstyle = osc_styles.element_hover:gsub("\\fscx%d+\\fscy%d+", "")
-            ne.hover_pad = 0
         end
     end
     popup, x, y, width, height = panel("enhancement", "enhancement", 104, 160)
@@ -3175,22 +3211,50 @@ end
 -- Default layout
 layouts["default"] = function ()
     local width, height = osc_param.playresx, osc_param.playresy
+    local quality = new_element("online_quality", "button")
+    local snapshot = state.online_quality
+    quality.content = snapshot and string.format("%dP", snapshot.current) or ""
+    quality.eventresponder.mbtn_left_up = function() set_popover("online_quality") end
+    local web = new_element("web_resume", "button")
+    web.content = "{\\an5\\bord0\\shad0\\blur0\\pbo0\\p1}"
+        .. "m 3 4 l 13 4 13 6 4 6 4 20 18 20 18 12 20 12 20 20 b 20 21 19 22 18 22 "
+        .. "l 4 22 b 3 22 2 21 2 20 l 2 6 b 2 5 2 4 3 4 "
+        .. "m 14 2 l 23 2 23 11 21 11 21 5 11 15 9.5 13.5 19 4 14 4{\\p0}"
+    web.eventresponder.mbtn_left_up = function() mp.commandv("script-binding", "playback_feedback/resume-webpage") end
     local r = {sources = {}, direct = {}, overflow = {}, mode = "single",
         setup_more = responsive_osc.setup_more, open = responsive_osc.open, refresh = responsive_osc.refresh}
     state.responsive = r
+    r.quality_entries = {}
+    if snapshot then
+        for i, height in ipairs(snapshot.heights) do
+            r.quality_entries[i] = {label = string.format("%dP", height), selected = height == snapshot.current,
+                run = function()
+                    if height ~= snapshot.current then
+                        mp.commandv("script-message-to", "track_selection", "set-online-quality", snapshot.revision, height)
+                    end
+                end}
+        end
+    end
     for name, source in pairs(elements) do r.sources[name] = source end
     local tools, transport = {}, {}
     local function tool(name, label, available, style, button_width)
         elements[name].visible = false
-        if available then tools[#tools + 1] = {name = name, label = label,
-            w = button_width or 24, slot = math.max(45, (button_width or 24) + 12), style = style or osc_styles.control_3} end
+        if available then
+            local w = button_width or 24
+            -- Normal icons and the 42-unit text targets share one 45-unit slot.
+            tools[#tools + 1] = {name = name, label = label, w = w,
+                slot = w <= 42 and 45 or w + 12, style = style or osc_styles.control_3}
+        end
     end
     tool("info", locale.stats_info, user_opts.info_button)
     tool("sub_track", locale.subtitle, user_opts.subtitles_button)
     tool("vol_ctrl", locale.volume, user_opts.volume_control)
+    local quality_width = math.max(42, estimate_text_width(quality.content, osc_styles.speed, true))
+    tool("online_quality", "在线清晰度　" .. quality.content, snapshot, osc_styles.speed, quality_width)
     tool("enhancement", "画面增强", user_opts.enhancement_button)
     local speed_width = math.max(42, estimate_text_width(elements.speed.content(), osc_styles.speed, true))
     tool("speed", locale.speed_control, user_opts.speed_button, osc_styles.speed, speed_width)
+    tool("web_resume", "回网页续看", state.web_resume_available)
     tool("download", locale.download, user_opts.download_button and state.is_url)
     tool("screenshot", locale.screenshot, user_opts.screenshot_button)
     tool("ontop", locale.ontop, user_opts.ontop_button and not (window_controls_enabled() and user_opts.ontop_in_topbar and state.ontop))
@@ -3250,7 +3314,7 @@ layouts["default"] = function ()
             end
             return total + (any_hidden and 45 or 0)
         end
-        for _, name in ipairs({"cache_info", "download", "info", "ontop", "speed", "enhancement", "playlist", "screenshot", "sub_track", "vol_ctrl"}) do
+        for _, name in ipairs({"cache_info", "download", "info", "ontop", "web_resume", "online_quality", "speed", "enhancement", "playlist", "screenshot", "sub_track", "vol_ctrl"}) do
             if tool_width() + 50 <= width then break end
             for _, item in ipairs(tools) do if item.name == name then hide(item, "width") end end
         end
@@ -3302,13 +3366,13 @@ layouts["default"] = function ()
         for index = #tools, 1, -1 do
             local item = tools[index]
             if item.name ~= "info" and item.name ~= "sub_track" and item.name ~= "vol_ctrl" then
-                place(item.name, right_x, height - user_opts.osc_height / 2, item.w, 24, item.style)
+                place(item.name, right_x - (item.slot - 45) / 2, height - user_opts.osc_height / 2, item.w, 24, item.style)
                 right_x = right_x - item.slot
             end
         end
     elseif r.mode == "two" then
         for _, item in ipairs(tools) do if not hidden[item.name] then
-            place(item.name, left_x + (item.w - 24) / 2, height - user_opts.osc_height / 2, item.w, 24, item.style)
+            place(item.name, left_x + (item.slot - 45) / 2, height - user_opts.osc_height / 2, item.w, 24, item.style)
             left_x = left_x + item.slot
         end end
     end
@@ -4858,7 +4922,7 @@ local function refresh_input_area()
     end
 
     -- While open, capture an outside click only to dismiss a click menu.
-    if state.popover == "speed" or state.popover == "copy_clip" or state.popover == "enhancement" or state.popover == "more" then
+    if state.popover == "online_quality" or state.popover == "speed" or state.popover == "copy_clip" or state.popover == "enhancement" or state.popover == "more" then
         set_virt_mouse_area(0, 0, osc_param.playresx, osc_param.playresy, "input")
         local popup = state.local_popovers and state.local_popovers[state.popover]
         local anchor = popup and popup.anchor
@@ -4876,7 +4940,9 @@ local function refresh_input_area()
             end
             return
         end
-        if anchor and has_wheel_action(anchor) then
+        if state.popover == "online_quality" and popup then
+            set_virt_mouse_area(popup.body.x1, popup.body.y1, popup.body.x2, popup.body.y2, "input_wheel")
+        elseif anchor and has_wheel_action(anchor) then
             set_virt_mouse_area(anchor.hitbox.x1, anchor.hitbox.y1, anchor.hitbox.x2, anchor.hitbox.y2, "input_wheel")
         else
             set_virt_mouse_area(0, 0, 0, 0, "input_wheel")
@@ -4935,7 +5001,7 @@ local function process_event(source, what)
     end
     local outside_more = state.popover == "more" and not popover_inside(true)
         and not (popup and popup.anchor.hitbox and mouse_hit_coords(get_element_hitbox(popup.anchor)))
-    local outside_legacy = (state.popover == "speed" or state.popover == "copy_clip" or state.popover == "enhancement") and not popover_inside()
+    local outside_legacy = (state.popover == "online_quality" or state.popover == "speed" or state.popover == "copy_clip" or state.popover == "enhancement") and not popover_inside()
     if what == "down" and (outside_more or outside_legacy) then
         close_popover()
         refresh_input_area()
@@ -5447,7 +5513,7 @@ observe_cached("ontop", request_init)
 observe_cached("speed", function()
     local source = state.responsive and state.responsive.sources.speed
     local geometry = source and source.layout and source.layout.geometry
-    if geometry and math.max(42, estimate_text_width(source.content(), osc_styles.speed, true)) > geometry.w then
+    if geometry and math.max(42, estimate_text_width(source.content(), osc_styles.speed, true)) ~= geometry.w then
         request_init()
     else request_tick() end
 end)
@@ -5459,6 +5525,15 @@ mp.observe_property("user-data/mpvnet/enhancement", "native", function(_, value)
     end
     if popup and popup.update then popup.update() end
     request_tick()
+end)
+mp.observe_property("user-data/mpvnet/online-quality", "native", function(_, value)
+    state.online_quality = type(value) == "table" and type(value.heights) == "table" and #value.heights >= 2
+        and type(value.current) == "number" and type(value.revision) == "number" and value or nil
+    request_init()
+end)
+mp.observe_property("user-data/mpvnet/web-resume-available", "native", function(_, value)
+    state.web_resume_available = value == true
+    request_init()
 end)
 mp.observe_property("user-data/mpvnet/capture", "native", function(_, value)
     state.capture = type(value) == "table" and value or {busy = false, has_clip = false}

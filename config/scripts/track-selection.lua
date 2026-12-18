@@ -13,6 +13,7 @@ local bindings_data, binding_labels
 local properties_data
 local menu_data, refresh_menu
 local playlist_data, refresh_playlist
+local online_module, online_state
 local device_ids, device_names, device_rows, next_device_id
 local track_ids, track_targets, next_track_id
 local kinds = {
@@ -190,7 +191,11 @@ local function current_id(kind)
         return type(current)=='number' and current>=0 and current==math.floor(current) and
             current<#(edition_snapshot or {}) and current+1 or 0
     end
-    local current = mp.get_property_native(kinds[kind].property)
+    local definition = kinds[kind]
+    local current = mp.get_property_native(definition.property)
+    if current == 'auto' and definition.type then
+        return mp.get_property_native('current-tracks/' .. definition.type .. '/id')
+    end
     if kind == 'device' then
         for _, row in ipairs(device_rows or {}) do if row.device_name == current then return row.id end end
         return 0
@@ -202,12 +207,6 @@ end
 
 -- UI identities are session-local and never shared across native track types.
 local track_kinds={video='video',audio='audio',sub='primary'}
-local function selected_track(kind)
-    if kind=='primary' then return subtitle_slot_id('sid') end
-    local current=mp.get_property_native(kinds[kind].property)
-    if current=='auto' then current=mp.get_property_native('current-tracks/'..kinds[kind].type..'/id') end
-    return tonumber(current) or 0
-end
 local function all_tracks()
     local source=mp.get_property_native('track-list',{})
     local rows,seen={},{}
@@ -227,7 +226,7 @@ local function all_tracks()
                     end
                     local row={};for name,value in pairs(track) do row[name]=value end
                     row.id=track_ids[key];row.number_text=tostring(real_id)
-                    row.display_kind=kind;row.current=real_id==selected_track(kind)
+                    row.display_kind=kind;row.current=real_id==tonumber(current_id(kind))
                     if kind=='primary' and real_id==subtitle_slot_id('secondary-sid') then
                         row.blocked_reason='该轨道已用于次字幕，不能同时用于主字幕。'
                         row.slot_label='已用于次字幕'
@@ -244,6 +243,17 @@ local function invalidate_video_restore()
     local revision=mp.get_property_native(property,0)
     if type(revision)~='number' or revision~=revision or revision<0 or revision>=math.huge then revision=0 end
     mp.set_property_native(property,revision+1)
+end
+
+local function online_catalog()
+    local path = mp.get_property_native('path')
+    if type(path) ~= 'string' or not (path:match('^https?://') or path:match('^ytdl://')) then return end
+    if not online_state then
+        if not mp.get_property_native('user-data/mpv/ytdl/path') then return end
+        online_module = dofile(mp.command_native({'expand-path', '~~/script-modules/online-tracks.lua'}))
+        online_state = online_module.new(mp, require('mp.utils'))
+    end
+    return online_state.catalog()
 end
 
 local function tracks_for(kind)
@@ -266,6 +276,10 @@ local function tracks_for(kind)
                 tracks[#tracks+1]=row
             else tracks[#tracks + 1] = track end
         end
+    end
+    if kind == 'video' or kind == 'audio' then
+        local catalog = online_catalog()
+        if catalog then return online_module.rows(catalog, kind, tracks) end
     end
     return tracks
 end
@@ -320,9 +334,8 @@ local function close_selector()
 end
 
 local function refresh_selector()
-    if active_kind and active_kind ~= 'history' and active_kind ~= 'watchlater' and active_kind ~= 'lines' and
-        active_kind ~= 'bindings' and active_kind ~= 'properties' and active_kind ~= 'menu' and active_kind ~= 'playlist' and
-        selector and selector.is_open() then
+    local definition = kinds[active_kind]
+    if definition and (definition.property or active_kind == 'all') and selector.is_open() then
         local tracks = tracks_for(active_kind)
         local selected = current_id(active_kind)
         local notice = selection_notice(active_kind,tracks,selected)
@@ -477,7 +490,7 @@ local function read_menu()
         if ok and type(module) == 'table' and type(module.snapshot) == 'function' then menu_data = module end
     end
     if menu_data then
-        local ok, rows, targets = pcall(menu_data.snapshot, mp.get_property_native)
+        local ok, rows, targets = pcall(menu_data.snapshot, mp.get_property_native, online_catalog())
         if ok and type(rows) == 'table' and type(targets) == 'table' then return rows, targets, {} end
     end
     return {}, {}, {empty_title='未能读取屏幕内主菜单', empty_hint='请检查配置包文件，然后重试。', can_retry=true}
@@ -1144,11 +1157,12 @@ local function select_tracks(kind)
                 if target_kind=='primary' and target.id==subtitle_slot_id('secondary-sid') then
                     refresh_selector();return false,'该轨道已用于次字幕，不能同时用于主字幕。'
                 end
-                local value=selected_track(target_kind)==target.id and 'no' or tostring(target.id)
+                local value=tonumber(current_id(target_kind))==target.id and 'no' or tostring(target.id)
                 local ok=mp.set_property(target_definition.property,value)
-                if not ok or selected_track(target_kind)~=(value=='no' and 0 or target.id) then
+                if not ok or (tonumber(current_id(target_kind)) or 0)~=(value=='no' and 0 or target.id) then
                     refresh_selector();return false,'未能应用'..target_definition.label..'，请重试。'
                 end
+                if online_state then online_state.forget(target_kind) end
                 if target_kind=='video' then invalidate_video_restore() end
                 return true
             end
@@ -1235,8 +1249,13 @@ local function select_tracks(kind)
             else
                 for _, track in ipairs(tracks_for(kind)) do
                     if tostring(track.id) == tostring(id) then
+                        if track.online and online_state and tonumber(id) > 2^32 then
+                            local ok, reason = online_state.switch(kind, tonumber(id))
+                            if ok and kind == 'video' then invalidate_video_restore() end
+                            return ok, reason
+                        end
                         target = tostring(track.id) ==
-                            tostring(mp.get_property_native(definition.property)) and 'no' or tostring(track.id)
+                            tostring(current_id(kind)) and 'no' or tostring(track.id)
                         break
                     end
                 end
@@ -1247,6 +1266,7 @@ local function select_tracks(kind)
             end
             local ok = mp.set_property(definition.property, target)
             if not ok then return false, '未能切换' .. definition.label .. '，请重试。' end
+            if online_state then online_state.forget(kind) end
             if kind == 'video' then
                 -- Explicit selection retires audio-only's earlier restore record.
                 -- A shared revision avoids a delayed message clearing a newer save.
@@ -1290,7 +1310,13 @@ mp.observe_property('track-list', 'native', function()
     if refresh_subtitle_lines then refresh_subtitle_lines() end
     if refresh_menu then refresh_menu() end
 end)
-mp.observe_property('aid', 'native', function() if active_kind == 'all' or active_kind == 'audio' then refresh_selector() end end)
+for kind, option in pairs({audio='aid', video='vid'}) do
+    local function refresh_track()
+        if active_kind == 'all' or active_kind == kind then refresh_selector() end
+    end
+    mp.observe_property(option, 'native', refresh_track)
+    mp.observe_property('current-tracks/' .. kind .. '/id', 'native', refresh_track)
+end
 mp.observe_property('sid', 'native', function()
     if active_kind == 'all' or active_kind == 'subtitle' or active_kind=='primary' or active_kind=='secondary' then refresh_selector() end
     if refresh_subtitle_lines then refresh_subtitle_lines() end
@@ -1299,13 +1325,14 @@ mp.observe_property('current-tracks/sub', 'native', function()
     if refresh_subtitle_lines then refresh_subtitle_lines() end
     if refresh_menu then refresh_menu() end
 end)
-for _,property in ipairs({'secondary-sid','sub-visibility','secondary-sub-visibility','current-tracks/sub/id','current-tracks/sub2/id'}) do
+for _,property in ipairs({'secondary-sid','sub-visibility','secondary-sub-visibility','current-tracks/sub2/id'}) do
     mp.observe_property(property,'native',function() if active_kind=='all' or active_kind=='primary' or active_kind=='secondary' then refresh_selector() end end)
 end
-for _,property in ipairs({'current-tracks/video/id','current-tracks/audio/id'}) do
-    mp.observe_property(property,'native',function() if active_kind=='all' then refresh_selector() end end)
-end
-mp.observe_property('vid', 'native', function() if active_kind == 'all' or active_kind == 'video' then refresh_selector() end end)
+mp.observe_property('current-tracks/sub/id', 'native', function()
+    if active_kind == 'all' or active_kind == 'subtitle' or active_kind == 'primary' or active_kind == 'secondary' then
+        refresh_selector()
+    end
+end)
 -- Refresh presentation/current markers without accepting a new index mapping.
 -- A changed chapter list is acknowledged only by the rejected submit above.
 for _, property in ipairs({'chapter', 'chapter-list', 'duration'}) do
@@ -1333,5 +1360,6 @@ local function reset_for_media()
     close_selector()
 end
 mp.register_event('start-file', reset_for_media)
+mp.register_event('file-loaded', online_catalog)
 mp.register_event('end-file', reset_for_media)
 mp.register_event('shutdown', reset_for_media)

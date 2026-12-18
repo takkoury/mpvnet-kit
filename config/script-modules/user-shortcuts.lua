@@ -38,7 +38,7 @@ local definitions = {
     {'window.osc', '窗口与界面', '切换控制栏显示方式', 'script-binding playback_feedback/osc-visibility'},
     {'tools.console', '工具与设置', '控制台', 'script-binding console/enable', true},
     {'tools.copy-time', '工具与设置', '复制当前时间', 'script-binding playback_feedback/copy-time'},
-    {'tools.clipboard-url', '工具与设置', '打开剪贴板中的网址', 'script-binding playback_feedback/clipboard-url'},
+    {'tools.clipboard-url', '工具与设置', '粘贴网址', 'script-binding playback_feedback/clipboard-url'},
     {'playlist.toggle', '窗口与界面', '显示／隐藏播放列表侧窗', 'script-binding playlist_controls/toggle'},
 }
 -- New entries have no key literals. Defaults still come only from input.conf;
@@ -53,6 +53,7 @@ local additions = {
     {'file.append-clipboard', '文件', '从剪贴板追加文件或网址', 'script-binding playlist_controls/append-clipboard', true},
     {'file.save-playlist', '文件', '保存播放列表…', 'script-binding playlist_controls/save-playlist', true},
     {'file.open-location', '文件', '打开文件所在位置／来源网页', 'script-binding playback_feedback/open-media-path', true},
+    {'file.resume-webpage', '文件', '回到网页继续播放', 'script-binding playback_feedback/resume-webpage'},
     {'file.copy-location', '文件', '复制文件路径／来源网址', 'script-binding playback_feedback/copy-media-path'},
     {'file.history', '文件', '播放历史…', 'script-binding track_selection/select-history', true},
     {'file.watch-later', '文件', '稍后继续播放…', 'script-binding track_selection/select-watch-later', true},
@@ -208,6 +209,7 @@ local additions = {
     {'help.mpv-manual', '工具与设置', '帮助：mpv 使用手册', 'script-message-to mpvnet shell-execute https://mpv.io/manual/stable', true},
     {'help.mpvnet-manual', '工具与设置', '帮助：mpv.net 使用手册', 'script-message-to mpvnet shell-execute https://github.com/mpvnet-player/mpv.net/blob/main/docs/manual.md', true},
     {'help.awesome-mpv', '工具与设置', '帮助：mpv 扩展资源', 'script-message-to mpvnet shell-execute https://github.com/stax76/awesome-mpv', true},
+    {'help.browser-guide', '工具与设置', '从网页打开 mpv.net…', 'script-binding playback_feedback/browser-guide', true},
     {'help.update-check', '工具与设置', '检查 mpvnet-kit 更新…', 'script-binding update_check/open', true},
     {'help.about', '工具与设置', '关于 mpv.net', 'script-binding about_window/open', true},
     {'tools.context-menu', '工具与设置', '打开右键菜单（鼠标需离开控制栏）', 'script-message-to mpvnet show-menu', true},

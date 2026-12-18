@@ -67,6 +67,13 @@ class InstallerUI(unittest.TestCase):
             self.assertEqual(item['margin_writes'], 0, item)
             self.assertTrue(item['selection'], item)
 
+    def test_component_selection_actions_mapping_and_result(self):
+        with tempfile.TemporaryDirectory(prefix='mpvnet-component-ui-') as temp:
+            result = subprocess.run(['powershell.exe', '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass',
+                '-File', str(ROOT/'tests/fixtures/installer_component_ui_cases.ps1'), '-SourceRoot', str(ROOT),
+                '-FixtureRoot', temp], capture_output=True, timeout=35)
+            self.assertEqual(result.returncode, 0, result.stderr.decode('utf-8', errors='replace'))
+
     def test_failure_summary_localizes_diagnostics_with_chinese_paths(self):
         result = subprocess.run(['powershell.exe', '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass',
             '-File', str(ROOT/'tests/fixtures/installer_failure_cases.ps1'), '-SourceRoot', str(ROOT)],

@@ -86,11 +86,12 @@ local mp = {
     add_periodic_timer=function(period,callback) eq(period,1); timers[#timers+1]=callback end,
 }
 package.loaded['mp'],package.loaded['mp.utils']=mp,utils
+package.loaded['mp.options']={read_options=function() end}
 dofile=function(path)
     if path == config..'script-modules/user-shortcuts.lua' then return model end
-    return {powershell=function() return 'powershell.exe' end}
+    eq(path,config..'script-modules/mpvnet-paths.lua');return load_paths()
 end
-os.getenv=function(name) if name=='TEMP' then return 'X:/temp' end end
+os.getenv=function(name) if name=='TMP' then return 'X:/temp' elseif name=='TEMP' then return 'X:/other' end end
 os.remove=function(path) removed[#removed+1]=path; files[path]=nil; return true end
 io.open=function(path,mode)
     if mode=='rb' then
@@ -140,7 +141,9 @@ end
 function catalog_defaults()
     local catalog=model.catalog(input_source)
     assert(#catalog.actions>39)
-    local total=0;for _,entry in ipairs(catalog.actions) do total=total+#entry.default_keys end;eq(total,40)
+    local total=0;for _,entry in ipairs(catalog.actions) do total=total+#entry.default_keys end;eq(total,41)
+    local paste=catalog.by_id['tools.clipboard-url']
+    eq(#paste.default_keys,2);eq(paste.default_keys[1],'Ctrl+v');eq(paste.default_keys[2],'Ctrl+Shift+v')
     local info=catalog.by_id['tools.media-info'];eq(#info.default_keys,2);eq(info.default_keys[1],'Ctrl+i');eq(info.default_keys[2],'Ctrl+m')
     eq(catalog.by_id['tools.stats'].default_keys[1],'Tab')
     eq(catalog.baseline.F2,'ignore');eq(catalog.baseline.M,'script-binding playback_feedback/jump-mark')

@@ -72,17 +72,19 @@ local utils = {
     file_info=function(file) if file:find('missing',1,true) then return nil end;return {is_file=not file:find('directory',1,true)} end,
 }
 package.loaded['mp']=mp;package.loaded['mp.utils']=utils
+package.loaded['mp.options']={read_options=function() end}
 local original_dofile, original_open, original_getenv, original_remove=dofile,io.open,os.getenv,os.remove
 dofile=function(path)
     if path == '~~/script-modules/feedback.lua' then return feedback_module end
     if path == '~~/script-modules/playlist-input.lua' then return input_module end
     if path == '~~/script-modules/user-settings.lua' then return settings_model end
     assert(path == '~~/script-modules/mpvnet-paths.lua', 'unexpected dofile '..path)
-    return {powershell=function() return 'powershell.exe' end}
+    return load_paths()
 end
-os.getenv=function(name) if name=='TEMP' or name=='TMP' then return temp end;return nil end
+os.getenv=function(name) if name=='TMP' then return temp end;if name=='TEMP' and temp then return 'X:/other' end end
 os.remove=function(path) removed[#removed+1]=path;return true end
-io.open=function(_, _)
+io.open=function(path, _)
+    assert(path:find(temp..'/mpvnet-playlist-',1,true)==1,'unexpected playlist request directory')
     if failure=='open' then return nil end
     return {write=function() if failure=='write' then return nil end;return true end,
         close=function() if failure=='close' then return nil end;return true end}
@@ -171,6 +173,9 @@ function input_bindings_and_shutdown_delegate()
         eq(#input_requests,index);eq(input_requests[index].mode,case[2])
         eq(input_requests[index].operation,case[3]);eq(input_requests[index].files,nil)
     end
+    script_messages['open-clipboard-url']()
+    eq(#input_requests,#cases+1);eq(input_requests[#input_requests].mode,'open')
+    eq(input_requests[#input_requests].operation,'clipboard-url')
     eq(#commands,0);eq(#messages,0);eq(input_shutdowns,0)
     events.shutdown();eq(input_shutdowns,1)
 end
@@ -245,6 +250,8 @@ function equivalent_shortcut_updates_keep_held_keys_and_invalid_state_restores_d
     script_messages.key(token,'press','F8');eq(#commands,2)
     script_messages.key(token,'press','d')
     eq(#commands,3);key_command(3,'keypress','d')
+    script_messages.key(token,'press','Ctrl+v');key_command(4,'keypress','Ctrl+v')
+    script_messages.key(token,'press','Ctrl+Shift+v');key_command(5,'keypress','Ctrl+Shift+v')
 end
 
 function initial_shortcuts_define_forwarding()

@@ -534,7 +534,7 @@ public sealed class PlaylistKeys : IMessageFilter, IDisposable {
     readonly PlaylistForm form;
     readonly System.Collections.Generic.Dictionary<int,string> held = new System.Collections.Generic.Dictionary<int,string>();
     readonly System.Collections.Generic.HashSet<string> allowed = new System.Collections.Generic.HashSet<string>(new string[]{
-        "d","Space","Left","Right","Shift+Left","Shift+Right","Ctrl+Left","Ctrl+Right",",",".","Ctrl+r","Ctrl+[","Ctrl+]","Ctrl+BS","s","Alt+s","PGUP","PGDWN","Alt+Left","Alt+Right","Alt+BS","Ctrl+Shift+s","Ctrl+c","m","M","l","Ctrl+Shift+l","Home","End","Enter","Ctrl+t","Ctrl+0","Ctrl+i","Ctrl+m","Tab","Alt+o","`","Ctrl+Shift+c","Ctrl+Shift+v","p"});
+        "d","Space","Left","Right","Shift+Left","Shift+Right","Ctrl+Left","Ctrl+Right",",",".","Ctrl+r","Ctrl+[","Ctrl+]","Ctrl+BS","s","Alt+s","PGUP","PGDWN","Alt+Left","Alt+Right","Alt+BS","Ctrl+Shift+s","Ctrl+c","m","M","l","Ctrl+Shift+l","Home","End","Enter","Ctrl+t","Ctrl+0","Ctrl+i","Ctrl+m","Tab","Alt+o","`","Ctrl+Shift+c","Ctrl+v","Ctrl+Shift+v","p"});
     readonly System.Collections.Generic.HashSet<string> opening = new System.Collections.Generic.HashSet<string>(new string[]{"Ctrl+i","Ctrl+m","Alt+s","Tab","`","Ctrl+Shift+s"});
     public bool SearchActive;
     public bool MenuActive;

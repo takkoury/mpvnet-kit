@@ -15,7 +15,7 @@
 | 右键菜单示意 `assets/screenshots/context-menu.png` | 从真实宿主已打开的菜单控件离屏绘制，按实际屏幕坐标保留级联重叠；不含影视画面，采用本项目 MIT 许可 |
 | 下列独立自有文件 | [MIT](LICENSE)；第三方文件与派生修改排除 |
 
-离线安装 EXE 的启动器源码位于 `src/offline-installer/`，采用项目 MIT 许可。EXE 随附 [mpv.net 官方 x64 portable ZIP](https://github.com/mpvnet-player/mpv.net/releases/tag/v7.1.2.0)。播放器及其内置组件由上游维护，原归属和适用许可保留。上游附件的位置与摘要记录在包内的 `tools/portable-release.json`。Python、用于导出的 FFmpeg 命令行程序及网页插件仍由各自项目分发。
+离线安装 EXE 使用 Inno Setup，随包附有 `licenses/inno-6.7.4/LICENSE.txt`。项目编写的向导脚本位于 `src/inno-installer/`，播放器启动程序源码位于 `src/player-launch/`，均采用项目 MIT 许可。简体中文语言文件保留上游译者署名。EXE 随附 [mpv.net 官方 x64 portable ZIP](https://github.com/mpvnet-player/mpv.net/releases/tag/v7.1.2.0)。播放器及其内置组件由上游维护，原归属和适用许可保留。上游附件的位置与摘要记录在包内的 `tools/portable-release.json`。
 
 ### 离线包中的上游材料
 
@@ -24,6 +24,17 @@
 同目录还收录了宿主内嵌的 CommunityToolkit.Mvvm 8.4.0、Microsoft.Xaml.Behaviors.Wpf 1.1.135 和 NGettext 0.6.7 的许可，以及 CommunityToolkit.Mvvm 随包提供的第三方声明。
 
 宿主源码中的 NGettext.Wpf 声明为 LGPL-3.0-or-later。目录中附有该组件的版权归属、LGPLv3 和 GPLv3 正文。播放核心中可识别的 mpv 和 FFmpeg 源码版本见各自仓库。[NGettext.Wpf 项目记录](https://github.com/mpvnet-player/mpv.net/blob/96afc62165b5a1df186fc79c58813f37061ace9a/src/NGettext.Wpf/NGettext.Wpf.nuspec) · [mpv](https://github.com/mpv-player/mpv/tree/85bf9f4ff46cd45686cfe2fd22f49828877db5cb) · [FFmpeg](https://github.com/FFmpeg/FFmpeg/tree/272c273d30f737632e6630458ed36a0bdbfbc3fc)
+
+开发版完整离线包另含未修改的官方 Windows x64 程序 `yt-dlp.exe`（2026.11.23）。上游将 PyInstaller 打包的可执行文件按 GPL-3.0-or-later 分发。完整包的 `licenses/yt-dlp-2026.11.23/` 含项目 LICENSE 和完整第三方声明。源码、依赖说明与构建脚本可从对应版本取得。[发行附件及源码包](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23) · [对应源码和构建说明](https://github.com/yt-dlp/yt-dlp/tree/2026.11.23) · [第三方许可](https://github.com/yt-dlp/yt-dlp/blob/2026.11.23/THIRD_PARTY_LICENSES.txt)
+
+完整离线包的 `licenses/optional-tools/` 另存以下组件的归属与许可。组件与源码附件的出处和 SHA-256 见包内的 `tools/portable-release.json`。
+
+| 组件 | 分发材料 |
+| --- | --- |
+| FFmpeg 命令行程序 9.1 | GPL-2.0-or-later，静态链接 x264、libwebp、dav1d 和 zlib。包内 `upstream/sources/` 含五个项目的对应源码，许可目录保留各项目许可、libwebp 专利声明和交叉构建脚本。 |
+| Python 3.13.15 嵌入式发行版 | Python Software Foundation 提供的原始 Windows amd64 ZIP，保留其中的 LICENSE.txt。 [Python 发行页面](https://www.python.org/downloads/release/python-31315/) |
+| Deno 2.9.8 | 保留官方 Windows x64 ZIP、MIT 原文及依赖声明。Rust crate 声明取自该版本 Cargo.lock 所列的校验通过的源码包，另含所用 Rust 标准库、TypeScript、Node 和 Undici 声明。 [Deno 发行页面](https://github.com/denoland/deno/releases/tag/v2.9.8) |
+| URL Scheme Handler 1.0.4 | 随包的 Handler 缺少本机运行库时，安装器从上述 Python 原始 ZIP 提取微软的 `vcruntime140.dll` 至 Handler 目录，适用该 ZIP 内 LICENSE.txt 所列的 Microsoft Distributable Code 条款。保留官方原始 EXE、MIT 原文、Rust 标准库声明及从 EXE 中识别的版本化 crate 声明。 [URL Scheme Handler 发行页面](https://github.com/LuckyPuppy514/url-scheme-handler/releases/tag/v1.0.4) |
 
 ## MIT 适用文件
 
@@ -44,6 +55,15 @@
 - `config/helpers/KitPlaylistWindow.dll`
 - `config/helpers/KitPlaylistInput.exe`
 - `config/script-modules/playlist-input.lua`
+- `config/script-modules/web-source.lua`
+- `config/script-modules/web-resume.lua`
+- `config/script-modules/bilibili-live.lua`
+- `config/script-modules/live-playback.lua`
+- `config/script-modules/online-tracks.lua`
+- `config/script-modules/network-resume.lua`
+- `config/script-modules/ytdl-result.lua`
+- `config/script-modules/bilibili-catalog.lua`
+- `config/script-modules/youtube-catalog.lua`
 - `.gitignore`
 - `CHANGELOG.md`
 - `Install.cmd`
@@ -71,6 +91,8 @@
 - `config/helpers/media-info-view.cs`
 - `config/scripts/media-info.lua`
 - `config/helpers/media-path-action.ps1`
+- `config/helpers/system-http-proxy.ps1`
+- `config/browser/youtube-play-event.txt`
 - `config/helpers/playlist-window.ps1`
 - `config/scripts/user-shortcuts.lua`
 - `config/script-modules/user-shortcuts.lua`
@@ -114,10 +136,10 @@
 - `docs/configuration.md`
 - `docs/features.md`
 - `docs/installation.md`
-- `docs/upgrade-notice.txt`
 - `tools/check-dependencies.ps1`
 - `tools/clean-install.psm1`
 - `tools/common.psm1`
+- `tools/optional-tools.psm1`
 - `tools/install.ps1`
 - `tools/portable-install.psm1`
 - `tools/portable-release.json`
@@ -135,3 +157,5 @@
 自有的 `AGENTS.md`、`CONTRIBUTING.md`、`docs/architecture.md`、`dev-tools/` 中的开发脚本与清单、`tests/` 中的测试代码与说明采用 MIT。这些文件仅在源码仓库提供，不随安装包分发。
 
 `tests/fixtures/native-menu.json` 是 mpv.net 原生命令名称的测试快照，来源保留在该文件的 `source` 字段中；未包含上游实现源码。第三方运行代码、许可及演示素材仍按本页前述范围处理。
+
+预配置版 External Player 基于上游 1.2.7（95f4502），保留 MIT 许可。kit 维护两站点的预设、安装范围与网页播放入口。内嵌的 pako 2.0.4 使用 MIT 和 zlib 许可。对应声明随包放在 `licenses/external-player-1.2.7/`。[External Player 上游](https://github.com/LuckyPuppy514/external-player/tree/95f4502b5b04af17d43a6cd864054e20870d660d)

@@ -7,10 +7,71 @@
     "source": "https://github.com/mpvnet-player/mpv.net/releases/download/v7.1.2.0/mpv.net-v7.1.2.0-portable-x64.zip",
     "sha256": "33cba35bc6a8ebbb441a68cb9f3d26c366a2457f6a969ce50b95b0e7dd163431"
   },
+  "resolver": {
+    "version": "2026.11.23",
+    "path": "upstream/yt-dlp.exe",
+    "source": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp.exe",
+    "sha256": "622ed48023cac1daa52a3bf3a6ac38f03514de214b5f0fa069389fd0f6d17e5c"
+  },
   "runtime": {
     "executable": "mpvnet.exe",
     "executableSha256": "22f18cea247d01cc27ed13951b3c5610ab7dca9dd3fdf3cf78bbe0a69e0e13db",
     "core": "libmpv-2.dll",
     "coreSha256": "44af8b7f5ff45cf50db49b9866fe9238e84c4d935122576c4c6f7ce859226e8a"
-  }
+  },
+  "components": {
+    "ffmpeg": {
+      "version": "9.1",
+      "path": "upstream/ffmpeg.exe",
+      "source": "licenses/optional-tools/build-ffmpeg.sh",
+      "sha256": "ffdc6fa28307b9fa43821e30b8a16b9d1995f431a0f1e975c2239b4d50b25476",
+      "buildScriptSha256": "516467e3b865747e9e5179656084f780b5cd874e9c669f26a92cd522a81015d9"
+    },
+    "python": {
+      "version": "3.13.15",
+      "path": "upstream/python-3.13.15-embed-amd64.zip",
+      "source": "https://www.python.org/ftp/python/3.13.15/python-3.13.15-embed-amd64.zip",
+      "sha256": "d1f04d990aee1253d8569e8e5104e30fa9f5fa830899f14843448872d936a2cf"
+    },
+    "deno": {
+      "version": "2.9.8",
+      "path": "upstream/deno-x86_64-pc-windows-msvc.zip",
+      "source": "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-pc-windows-msvc.zip",
+      "sha256": "cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf"
+    },
+    "handler": {
+      "runtimeSha256": "d1f4225df2cd877dbf130d5668a021dce3f94118455ff5ec952061c30afc9ce7",
+      "version": "1.0.4",
+      "path": "upstream/url-scheme-handler.exe",
+      "source": "https://github.com/LuckyPuppy514/url-scheme-handler/releases/download/v1.0.4/url-scheme-handler.exe",
+      "sha256": "21f44fca168882963877d62da4867fc53c4d6b74df88a6ab7ac659447abfe5f1"
+    }
+  },
+  "ffmpegSources": [
+    {
+      "path": "upstream/sources/ffmpeg-9.1.tar.xz",
+      "source": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+      "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
+    },
+    {
+      "path": "upstream/sources/x264-31e19f92f00c7003fa115047ce50978bc98c3a0d.tar.gz",
+      "source": "https://codeload.github.com/mirror/x264/tar.gz/31e19f92f00c7003fa115047ce50978bc98c3a0d",
+      "sha256": "d053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9"
+    },
+    {
+      "path": "upstream/sources/libwebp-1.6.0.tar.gz",
+      "source": "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz",
+      "sha256": "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564"
+    },
+    {
+      "path": "upstream/sources/zlib-1.3.1.tar.gz",
+      "source": "https://zlib.net/fossils/zlib-1.3.1.tar.gz",
+      "sha256": "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23"
+    },
+    {
+      "path": "upstream/sources/dav1d-1.5.3.tar.xz",
+      "source": "https://download.videolan.org/pub/videolan/dav1d/1.5.3/dav1d-1.5.3.tar.xz",
+      "sha256": "732010aa5ef461fa93355ed2c6c5fedb48ddc4b74e697eaabe8907eaeb943011"
+    }
+  ]
 }

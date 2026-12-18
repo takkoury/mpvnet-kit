@@ -69,7 +69,7 @@ local renderer = {
 -- The module uses global dofile; the controller below sees this same seam.
 function dofile(path)
     eq(path, 'expanded/~~/script-modules/mpvnet-paths.lua')
-    return {options={ffmpeg_path=configured_ffmpeg}}
+    return {ffmpeg=function() return configured_ffmpeg end}
 end
 local open_paths = dofile
 
@@ -140,6 +140,30 @@ function extraction_source_uses_real_stream_index_and_fallback_order()
     open_lines()
     eq(#commands,1)
     check_extraction(1, configured_ffmpeg, external_path, '0:3')
+end
+
+function http_extraction_uses_only_the_current_items_plain_proxy()
+    fixture()
+    local proxy = 'http://127.0.0.1:8181'
+    properties['http-proxy'] = proxy
+    properties.path = 'https://media.invalid/movie.mp4'
+    open_lines()
+    local args = commands[1].spec.args
+    eq(args[6], '-http_proxy'); eq(args[7], proxy)
+    eq(args[8], '-i'); eq(args[9], properties.path)
+    set_track(external, 'track-list')
+    check_extraction(2, 'ffmpeg', external_path, '0:s:0')
+    external['external-filename'] = 'edl://!no_clip;http://media.invalid/s.ass'
+    observers['track-list']()
+    args = commands[3].spec.args
+    eq(args[6], '-http_proxy'); eq(args[7], proxy)
+    eq(args[9], 'http://media.invalid/s.ass')
+    properties['http-proxy'] = ''
+    set_track(main, 'track-list')
+    check_extraction(4, 'ffmpeg', properties.path, '0:5')
+    properties['http-proxy'] = 'http://user:secret@proxy.invalid'
+    set_track(external, 'track-list')
+    check_extraction(5, 'ffmpeg', 'http://media.invalid/s.ass', '0:s:0')
 end
 
 function parse_keeps_text_and_time_paired_and_strips_markup()

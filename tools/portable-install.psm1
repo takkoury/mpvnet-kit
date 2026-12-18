@@ -24,7 +24,7 @@ function Assert-PortableDirectoryEmpty([string]$Path, [string]$Staging = '') {
 }
 
 function Get-KitPortablePlan {
-    param([Parameter(Mandatory=$true)][string]$InstallDirectory, [Parameter(Mandatory=$true)][string]$PackageRoot, [string]$BackupRoot = '')
+    param([Parameter(Mandatory=$true)][string]$InstallDirectory, [Parameter(Mandatory=$true)][string]$PackageRoot, [string]$BackupRoot = '', [switch]$SkipResolver)
     $plan = [ordered]@{ mode = 'preview'; action = 'blocked'; eligible = $false; reason = ''; planToken = ''; target = ''; targetExists = $false;
         targetSource = 'portable'; targetSourceLabel = '新播放器的便携配置目录'; installDirectory = ''; playerPath = ''; launcherPath = ''; packageVersion = '';
         backupRoot = ''; installedVersion = $null; changedFiles = 0; addedFiles = 0; files = @(); canRestore = $false; warnings = @(); runningProcesses = @(); releaseNotice = '' }
@@ -47,11 +47,22 @@ function Get-KitPortablePlan {
         $plan['packageManifestSha256'] = $package.manifestSha256
         $plan.changedFiles = $package.runtime.Count; $plan.addedFiles = $package.runtime.Count
         $plan.files = @($package.runtime | ForEach-Object { [ordered]@{path = $_.path; change = 'added'} })
+        $resolver = if (-not $SkipResolver) {
+            & $script:Common { param($Package,$Target,$Player) Get-KitResolverPlan $Package $Target $Player } $package $plan.target $plan.playerPath
+        }
+        if ($resolver) {
+            $plan.warnings += $resolver.message
+            if ($resolver.needed) {
+                $plan.files += [ordered]@{path = 'yt-dlp.exe'; change = 'added'}
+                $plan.changedFiles++; $plan.addedFiles++
+            }
+        }
         $plan.action = 'install-player'; $plan.eligible = $true
         $plan.reason = "将从随包附件安装官方 mpv.net $($package.portableRelease.version) x64，再安装配置包。"
         $parts = @($root.ToLowerInvariant(),$location.targetIdentity,$location.nearestExistingParent,$location.nearestExistingParentIdentity,
             $backup.target.ToLowerInvariant(),$backup.targetIdentity,$backup.nearestExistingParent,$backup.nearestExistingParentIdentity,
             $package.root.ToLowerInvariant(),$package.manifestSha256)
+        if ($resolver) { $parts += @($resolver.needed, $resolver.path) }
         $plan.planToken = 'mpvnet-kit-portable-v1:' + (& $script:Common { param($Fields) Get-KitTokenHash $Fields } $parts)
     } catch {
         $plan.eligible = $false; $plan.action = 'blocked'; $plan.reason = Get-KitMaintenanceReason $_.Exception.Message
@@ -90,13 +101,13 @@ function Expand-KitPortableArchive($Package, [string]$Staging) {
 
 function Invoke-KitPortableInstall {
     param([Parameter(Mandatory=$true)][string]$InstallDirectory, [Parameter(Mandatory=$true)][string]$PackageRoot, [string]$BackupRoot = '',
-        [Parameter(Mandatory=$true)][string]$ExpectedPlanToken)
+        [Parameter(Mandatory=$true)][string]$ExpectedPlanToken, [switch]$SkipResolver)
     $root = Get-KitRoot $InstallDirectory
     $locks = @{}; $mutex = $null; $staging = ''; $published = $false
     try {
         $mutex = Enter-KitMaintenanceMutex $root
         Add-KitExistingDirectoryLocks $root $locks
-        $plan = Get-KitPortablePlan -InstallDirectory $root -PackageRoot $PackageRoot -BackupRoot $BackupRoot
+        $plan = Get-KitPortablePlan -InstallDirectory $root -PackageRoot $PackageRoot -BackupRoot $BackupRoot -SkipResolver:$SkipResolver
         if (-not $plan.eligible) { throw $plan.reason }
         if ($plan.planToken -cne $ExpectedPlanToken) { throw '安装位置、备份位置或安装包发生变化，请重新检查并确认。' }
         # Keep the verified package in place across extraction and kit maintenance.
@@ -121,7 +132,7 @@ function Invoke-KitPortableInstall {
             $published = $true
             # A kit receipt records final absolute paths. Use the normal maintenance
             # transaction only after publishing the complete original player.
-            $argsKit = @{ PlayerPath = $plan.playerPath; BackupRoot = $plan.backupRoot; PackageRoot = $package.root }
+            $argsKit = @{ PlayerPath = $plan.playerPath; BackupRoot = $plan.backupRoot; PackageRoot = $package.root; SkipResolver = $SkipResolver }
             $kit = Get-KitMaintenancePlan @argsKit
             if (-not $kit.eligible -or $kit.action -ne 'install' -or $kit.target -ine $plan.target) { throw ('配置安装检查未通过。' + $kit.reason) }
             $result = Invoke-KitMaintenance @argsKit -Operation Apply -ExpectedPlanToken $kit.planToken

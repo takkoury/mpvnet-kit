@@ -12,6 +12,8 @@ try {
     $allowedField=$filter.GetType().GetField('allowed',$flags)
     $openingField=$filter.GetType().GetField('opening',$flags)
     $heldField=$filter.GetType().GetField('held',$flags)
+    $defaults=$allowedField.GetValue($filter)
+    foreach($key in @('Ctrl+v','Ctrl+Shift+v')) { if (-not $defaults.Contains($key)) {throw "missing default paste key $key"} }
     $held=$heldField.GetValue($filter);$held.Add(75,'k')
     $filter.UpdateBindings([string[]]@('k','F6','Ctrl+<'),[string[]]@('F6'))
     if ($held.Count -ne 0) {throw 'old held key not released'}

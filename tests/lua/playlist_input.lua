@@ -37,6 +37,7 @@ local function host()
             return true
         end,
         command_native=function(args)
+            if args[1]=='expand-path' and args[2]=='~~/script-modules/bilibili-catalog.lua' then return catalog_path end
             if args[1]=='expand-path' then return args[2] end
             if args.name=='subprocess' then
                 eq(args.detach,true);eq(args.capture_stdout,false);eq(args.capture_stderr,false)
@@ -85,6 +86,7 @@ local function host()
         end,
     }
     os.getenv=function(name)
+        if name=='SystemRoot' then return 'X:/Windows' end
         if (name=='TEMP' or name=='TMP') and h.fail~='temp' then return 'X:/fixture/temp' end
     end
     os.remove=function(path) h.removed[#h.removed+1]=path;h.files[path]=nil;return true end
@@ -140,7 +142,88 @@ local function host()
     end
     return h
 end
+function part_catalog_guards()
+    local h=host()
+    local url='https://www.bilibili.com/video/BV1234567890/?p=2'
+    h.properties.path=url
+    h.queue({{id=5,filename=url}})
+    local deferred,continued=0,0
+    local hook={defer=function() deferred=deferred+1 end,cont=function() continued=continued+1 end}
+    local source={id=5,provider='bilibili',content_id='BV1234567890',part=2}
+    local function request() h.controller.expand_catalog(source,hook) end
+    h.properties['playlist/0/playlist-path']='user.m3u8';request();eq(deferred,0)
+    h.properties['playlist/0/playlist-path']=nil
+    request();h.finish({code=-1});eq(continued,1);eq(#h.calls,0)
+    request();h.finish({code=0,data={{page=1,part='one'},{page=1,part='duplicate'}}})
+    eq(continued,2);eq(#h.calls,0)
+    request();h.queue({{id=5,filename=url},{id=8,filename='my-next.mp4'}})
+    eq(continued,3);eq(#h.aborted,1)
+    h.finish({code=0,data={{page=1,part='one'},{page=2,part='two'}}})
+    eq(continued,3);eq(#h.calls,0)
+    request();eq(deferred,3)
+end
+function season_catalog_order()
+    local catalog=dofile(catalog_path)
+    local episodes={{id=91,section_type=0,title='1',long_title='春天'},
+        {id=17,section_type=0,ep_id=17,show_title='第2话 散步'},
+        {id=5,section_type=1,title='PV'}, {id=72,section_type=0,title='3'}}
+    local season={season_id=28,episodes=episodes,section={{episodes={{id=6,title='花絮'}}}}}
+    local function lookup(id) return catalog.queue_entries({content_id=id},season) end
+    local entries,position=lookup('ep17')
+    eq(position,2); eq(#entries,3); eq(entries[1].title,'第1集 春天')
+    eq(entries[2].title,'第2话 散步'); eq(entries[3].path,'https://www.bilibili.com/bangumi/play/ep72')
+    for _,id in ipairs({'ep5','ep6','ep100'}) do
+        local _,index=lookup(id);eq(index,nil)
+    end
+    episodes[2].ep_id=99;eq(lookup('ep17'),nil)
+    episodes[2].ep_id=17;episodes[4].id=17;eq(lookup('ep17'),nil)
+    episodes[4].id=72;episodes[1].section_type=nil;eq(lookup('ep17'),nil)
+end
 local function entry(path, kind) return {path='X:/fixture/'..path,kind=kind or 'media'} end
+function youtube_catalog_order()
+    local catalog=dofile(youtube_path)
+    local a,b='0123456789A','0123456789B'
+    local list,index,single=catalog.watch_list(a,'/watch?v='..a..'&t=1m2s&index=3&list=PLtest')
+    eq(list,'PLtest');eq(index,3);eq(single,'https://www.youtube.com/watch?v='..a..'&t=1m2s')
+    eq(catalog.watch_list(a,'/'..a..'?list=RDmix'),nil)
+    eq(catalog.watch_list(a,'/watch?v='..a..'&list=PLone&list=PLtwo'),nil)
+    eq(catalog.watch_list(a,'/watch?v='..a..'#list=PLtest'),nil)
+    local rows={{id=a,title='First'},{id=b,title='Second'}, {id=a,title='Repeat'}}
+    local source={playlist_id=list,content_id=a,index=index}
+    local function resolve() return catalog.queue_entries(source,{id=list,entries=rows}) end
+    local entries,pos=resolve();eq(pos,3);eq(#entries,3);eq(entries[2].path,'https://www.youtube.com/watch?v='..b)
+    source.index=2;eq(resolve(),nil)
+    source.content_id=b;source.index=3;entries,pos=resolve();eq(pos,2)
+    source.content_id='missingxxxx';eq(resolve(),nil)
+    source.content_id=b;eq(catalog.queue_entries(source,{id='PLother',entries=rows}),nil)
+    rows[3].id='bad/id';eq(resolve(),nil)
+end
+function youtube_catalog_lookup()
+    local catalog=dofile(youtube_path)
+    local exe='C:/isolated player/yt-dlp.exe'
+    local proxy='http://127.0.0.1:1234'
+    local result,command,reply,cancel,aborted,stopped
+    local mp={
+        get_property_native=function(key)
+            if key=='user-data/mpv/ytdl/path' then return exe end
+            eq(key,'file-local-options/ytdl-raw-options');return {proxy=proxy}
+        end,
+        command_native_async=function(spec,cb) command,reply=spec,cb;return 21 end,
+        add_timeout=function(_,cb) cancel=cb;return {kill=function() stopped=true end} end,
+        abort_async_command=function(id) aborted=id end,
+    }
+    local utils={parse_json=function() return {id='PLtest'} end}
+    local function run()
+        result,command,stopped=false,nil,false
+        catalog.fetch(mp,utils,'PLtest',function(data) result=data end)
+    end
+    run();eq(command.args[1],exe);eq(command.args[#command.args-3],'--proxy')
+    eq(command.args[#command.args-2],proxy);eq(command.args[#command.args],'https://www.youtube.com/playlist?list=PLtest')
+    reply(true,{status=0,stdout='fixture'});eq(result.id,'PLtest');eq(stopped,true)
+    proxy='';run();eq(command.args[#command.args-2],'')
+    cancel();eq(aborted,21);reply(true,{status=-2});assert(not result);eq(stopped,true)
+    exe=nil;run();eq(command,nil);eq(result,nil)
+end
 local function message(h,text,seconds)
     eq(#h.messages,1);eq(h.messages[1][1],text);eq(h.messages[1][2],seconds)
 end
@@ -329,6 +412,37 @@ local function loaded_list(h,index,content,mode)
 end
 local function listed(path,title,kind)
     local value=entry(path,kind);value.from_playlist=true;value.title=title or '';return value
+end
+function paste_url_queue_modes()
+    local a,b='https://example.test/ep3?t=177','https://example.test/ep6?t=226'
+    local function paste(h,urls,batch)
+        local entries={}
+        for _,url in ipairs(urls) do entries[#entries+1]={path=url,kind='native'} end
+        h.start('open','clipboard-url')
+        h.finish(h.result(entries,{url_batch=batch}))
+    end
+    local h=host()
+    h.queue({{id=0,filename=a}})
+    paste(h,{a,b},true)
+    loaded_list(h,1,'#EXTM3U\n'..b..'\n','append')
+    eq(#h.writes,0);eq(h.properties.pause,true)
+    paste(h,{a},true)
+    eq(#h.calls,1);eq(h.messages[#h.messages][1],'这些网址已在播放列表中')
+    paste(h,{b},false)
+    eq(h.calls[2][1],'loadfile');eq(h.calls[2][2],b);eq(h.calls[2][3],'replace');eq(#h.writes,0)
+    h=host();h.queue({});h.properties['playlist-pos']=-1;h.properties.path=nil
+    paste(h,{a,b},true)
+    loaded_list(h,1,'#EXTM3U\n'..a..'\n'..b..'\n','replace')
+    eq(h.properties.pause,false)
+    -- Clipboard append is a deliberate selection, including in an empty queue.
+    h=host();h.queue({});h.properties['playlist-pos']=-1;h.properties.path=nil
+    h.start('append','clipboard');h.finish(h.result({{kind='native',path=a}}))
+    loaded_list(h,1,'#EXTM3U\n'..a..'\n','append')
+    eq(#h.writes,0);eq(h.properties.pause,true)
+    h.start('open','clipboard');h.finish(h.result({{kind='native',path=a},{kind='native',path=b}}))
+    loaded_list(h,2,'#EXTM3U\n'..a..'\n'..b..'\n','replace')
+    h.start('open','clipboard');h.finish(h.result({{kind='native',path=a}}))
+    eq(h.calls[3][1],'loadfile');eq(h.calls[3][2],a);eq(h.calls[3][3],'replace')
 end
 function playlist_segments()
     local h=host();h.start()

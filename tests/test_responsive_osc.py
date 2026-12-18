@@ -48,6 +48,15 @@ class ResponsiveOsc(unittest.TestCase):
     def test_actual_width_selects_layout(self):
         self.run_case('actual_width')
 
+    def test_online_button_centers_and_numeric_popup_geometry(self):
+        self.run_case('online_tool_spacing')
+
+    def test_online_controls_and_overflow_dispatch(self):
+        self.run_case('online_controls')
+
+    def test_scroll_online_quality(self):
+        self.run_case('scroll_online_quality')
+
     def test_priority_and_transport_reduction(self):
         self.run_case('priority')
 

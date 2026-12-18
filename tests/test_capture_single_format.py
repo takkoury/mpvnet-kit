@@ -8,7 +8,7 @@ import unittest
 import uuid
 
 from lua_runtime import load_lua51
-from support.lua_source import feedback_module
+from support.lua_source import feedback_module, paths_loader
 
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / 'config/helpers/capture-media.ps1'
@@ -19,21 +19,22 @@ class CaptureRouting(unittest.TestCase):
     def setUpClass(cls):
         cls.lua = load_lua51()
         cls.source = (ROOT / 'config/scripts/capture-controls.lua').read_text(encoding='utf-8')
-        cls.prelude = 'local feedback_module = ' + feedback_module() + r'''
+        ytdl = (ROOT / 'config/script-modules/ytdl-result.lua').read_text(encoding='utf-8')
+        cls.prelude = 'local ytdl = (function()\n' + ytdl + '\nend)()\nlocal load_paths = ' + paths_loader() + '\nlocal feedback_module = ' + feedback_module() + r'''
 local bindings, messages, events, calls, removed, states = {}, {}, {}, {}, {}, {}
-local durations = {}
+local durations, props, extraction = {}, {}, nil
 local reply, callback, payload, state, time = nil, nil, nil, nil, 1
 local payload_failure, on_parse_reply = nil, nil
 local native = {vid=1, aid=2, ['video-out-params']={}}
 local tracks = {{type='video',id=1,['ff-index']=0}}
-local temp, screenshot_calls = 'TEMP', 0
+local temp_dirs, screenshot_calls, payload_path = {TEMP='TEMP'}, 0, nil
 local mp = {
     get_property_number=function(name, default)
         if name=='time-pos' then return time end
         if name=='pid' then return 123 end
         return default
     end,
-    get_property=function(name) return name=='working-directory' and 'X:/' or 'fixture.mkv' end,
+    get_property=function(name) return props[name] or (name=='working-directory' and 'X:/' or 'fixture.mkv') end,
     get_property_native=function(name)
         if name=='track-list' then return tracks end
         return native[name]
@@ -59,18 +60,25 @@ package.loaded['mp.utils']={
     join_path=function(a,b) return a..'/'..b end,
     file_info=function() return {is_file=true} end,
     format_json=function(value) payload=value; return '{}' end,
-    parse_json=function()
+    parse_json=function(raw)
+        if raw=="extraction" then return extraction end
         if on_parse_reply then local fn=on_parse_reply; on_parse_reply=nil; fn() end
         return reply
     end,
 }
+package.loaded['mp.options']={read_options=function() end}
+os.getenv=function(name) return temp_dirs[name] end
 local dofile=function(path)
+    if path == '~~/script-modules/ytdl-result.lua' then return ytdl end
     if path == '~~/script-modules/feedback.lua' then return feedback_module end
     assert(path == '~~/script-modules/mpvnet-paths.lua', 'unexpected dofile '..path)
-    return {powershell=function() return 'powershell' end, capture_payload=function() end}
+    local paths=load_paths()
+    paths.capture_payload=function() end
+    return paths
 end
-local os={getenv=function() return temp end,remove=function(path) removed[#removed+1]=path end}
-local io={open=function()
+os.remove=function(path) removed[#removed+1]=path end
+local io={open=function(path)
+    payload_path=path
     if payload_failure=='open' then return nil end
     return {write=function() return payload_failure~='write' end,
             close=function() return payload_failure~='close' end}
@@ -163,6 +171,17 @@ payload_failure=nil;clip('mp4');eq(#calls,2);eq(state.busy,true)
 finish('mp4','new.mp4');eq(state.pending_clip,nil)
 ''' % failure)
 
+    def test_payload_and_screenshot_use_windows_temp_order(self):
+        self.run_case('''
+temp_dirs.TMP='X:/tmp';temp_dirs.TEMP='X:/other'
+bindings['screenshot']()
+eq(payload_path:match('^(.*)/[^/]+$'),'X:/tmp')
+eq(calls[1].temp_png:match('^(.*)/[^/]+$'),'X:/tmp')
+reply={ok=true};callback(true,{status=0,stdout='reply'})
+temp_dirs.TMP='';clip('mp4')
+eq(payload_path:match('^(.*)/[^/]+$'),'X:/other')
+''')
+
     def test_screenshot_without_video_or_temp_has_actionable_reason(self):
         self.run_case('''
 native['video-out-params']=nil
@@ -170,10 +189,10 @@ bindings['screenshot']()
 eq(messages[#messages],'无法截图\\n请先打开视频')
 eq(#calls,0);eq(screenshot_calls,0);eq(state.busy,false)
 native['video-out-params']={}
-temp=nil;bindings['screenshot']()
+temp_dirs.TEMP=nil;bindings['screenshot']()
 eq(messages[#messages],'无法截图\\n请检查临时文件夹')
 eq(#calls,0);eq(screenshot_calls,0);eq(state.busy,false)
-temp='TEMP';bindings['screenshot']()
+temp_dirs.TEMP='TEMP';bindings['screenshot']()
 eq(screenshot_calls,1);eq(#calls,1);eq(state.busy,true)
 reply={ok=true};callback(true,{status=0,stdout='reply'})
 eq(messages[#messages],'截图已保存');eq(state.busy,false)
@@ -190,6 +209,32 @@ eq(#calls,0);eq(screenshot_calls,0);eq(state.busy,false)
 native['idle-active']=false;bindings['screenshot']()
 eq(screenshot_calls,1);eq(#calls,1);eq(state.busy,true)
 ''')
+
+    def test_split_track_inputs_match_the_current_unclipped_extraction(self):
+        self.run_case("""
+local v = 'https://fixture/video;x=1,2'
+local a = 'http://fixture/audio'
+local prefix = '!new_stream;!no_clip;!no_chapters;%'
+local edl = 'edl://'..prefix..#a..'%'..a..';'..prefix..#v..'%'..v
+props['stream-open-filename'] = edl..';!global_tags,album=%5%x;y,z'
+props['http-proxy'] = 'http://127.0.0.1:1234'
+native['user-data/mpv/ytdl/json-subprocess-result/stdout'] = 'extraction'
+extraction = {requested_formats={{acodec='none',vcodec='h264',url=v},{acodec='aac',vcodec='none',url=a}}}
+tracks = {{type='audio',id=2,['ff-index']=0},{type='video',id=1,['ff-index']=1}}
+clip('mp4')
+eq(calls[1].video.path,v); eq(calls[1].video.index,'v:0')
+eq(calls[1].audio.path,a); eq(calls[1].audio.index,'a:0')
+eq(calls[1].http_proxy,props['http-proxy']); finish('mp4','split.mp4')
+tracks[3] = {type='audio',id=3,external=true,['external-filename']='voice.m4a',['ff-index']=1}
+native.aid=3; clip('mp4')
+eq(calls[2].audio.path,'X://voice.m4a'); eq(calls[2].audio.index,1); finish('mp4','voice.mp4')
+native.aid=2; extraction.requested_formats[1].url = 'https://fixture/stale'
+clip('mp4'); eq(#calls,2); eq(state.a,1)
+extraction.requested_formats[1].url = v; props['stream-open-filename']=edl..',start=5'
+bindings['clip-point'](); eq(#calls,2); eq(state.a,1)
+props['stream-open-filename']=edl; tracks[3].external=false
+bindings['clip-point'](); eq(#calls,2); eq(state.a,1)
+""")
 
     def test_unexportable_video_or_audio_preserves_a_and_can_retry(self):
         for tracks, message in (

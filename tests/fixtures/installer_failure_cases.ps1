@@ -33,6 +33,8 @@ $probe = @'
     }
 '@
 $source = $source.Replace($needle, $probe)
+# The source checkout carries the portable release metadata. This probe covers the configuration-package UI.
+$source = $source.Replace('$script:portablePackage = Test-KitPortablePackage -PackageRoot $PackageRoot', '$script:portablePackage = $false')
 $source = $source.Replace('$PSScriptRoot', ("'" + (Join-Path $SourceRoot 'tools').Replace("'", "''") + "'"))
 # Failures in this fixture must never open a modal error window.
 $source = $source.Replace("try { [void][Windows.Forms.MessageBox]::Show(`$_.Exception.Message, 'mpv.net 配置包安装器', 'OK', 'Error') } catch { [Console]::Error.WriteLine(`$_.Exception.Message) }", 'throw')

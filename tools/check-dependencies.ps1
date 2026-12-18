@@ -56,13 +56,19 @@ try {
     $local = Read-PathOptions $target 'script-opts/mpvnet-local.conf' @('capture_root', 'ffmpeg_path', 'python_path', 'mpv_path')
     $bili = Read-PathOptions $target 'script-opts/bilibiliAssert.conf' @('python_path')
     $thumb = Read-PathOptions $target 'script-opts/thumbfast.conf' @('mpv_path')
+    $privateFFmpeg = Get-KitPath $target 'kit-tools/ffmpeg/ffmpeg.exe'
+    $privatePython = Get-KitPath $target 'kit-tools/python/python.exe'
     $ffmpeg = if ($local.values.ContainsKey('ffmpeg_path') -and $local.values['ffmpeg_path']) {
         Get-ToolPresence $local.values['ffmpeg_path'] 'local.ffmpeg_path' -AbsoluteOnly
+    } elseif ([IO.File]::Exists($privateFFmpeg)) {
+        Get-ToolPresence $privateFFmpeg 'kit-tools' -AbsoluteOnly
     } else { Get-ToolPresence 'ffmpeg.exe' 'PATH' }
     $python = if ($local.values.ContainsKey('python_path') -and $local.values['python_path']) {
         Get-ToolPresence $local.values['python_path'] 'local.python_path' -AbsoluteOnly
-    } elseif ($bili.values.ContainsKey('python_path') -and $bili.values['python_path']) {
+    } elseif ($bili.values.ContainsKey('python_path') -and $bili.values['python_path'] -cnotin @('', 'python', 'python.exe')) {
         Get-ToolPresence $bili.values['python_path'] 'bilibiliAssert.conf'
+    } elseif ([IO.File]::Exists($privatePython)) {
+        Get-ToolPresence $privatePython 'kit-tools' -AbsoluteOnly
     } else { Get-ToolPresence 'python' 'PATH' }
     $worker = if ($local.values.ContainsKey('mpv_path') -and $local.values['mpv_path']) {
         Get-ToolPresence $local.values['mpv_path'] 'local.mpv_path' -AbsoluteOnly

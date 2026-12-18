@@ -27,6 +27,9 @@ class SubtitleLines(unittest.TestCase):
     def test_extraction_source_uses_real_stream_index_and_fallback_order(self):
         self.run_case('extraction_source_uses_real_stream_index_and_fallback_order')
 
+    def test_http_extraction_uses_only_the_current_items_plain_proxy(self):
+        self.run_case('http_extraction_uses_only_the_current_items_plain_proxy')
+
     def test_parse_keeps_text_and_time_paired_and_strips_markup(self):
         self.run_case('parse_keeps_text_and_time_paired_and_strips_markup')
 

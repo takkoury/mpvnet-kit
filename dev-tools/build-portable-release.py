@@ -12,6 +12,9 @@ from portable_release import build_portable_release
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--upstream', required=True, type=Path)
+    parser.add_argument('--yt-dlp', type=Path, help='pinned yt-dlp.exe (default: next to the upstream ZIP)')
+    parser.add_argument('--component-dir', type=Path, help='pinned optional tool attachments and FFmpeg sources (default: next to the upstream ZIP)')
+    parser.add_argument('--iscc', type=Path, help='pinned Inno Setup ISCC.exe for --apply with an .exe output')
     parser.add_argument('--destination', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path, help='offline installer .exe, or .zip for internal trials')
     mode = parser.add_mutually_exclusive_group()
@@ -20,8 +23,9 @@ def main():
     args = parser.parse_args()
     try:
         report = build_portable_release(Path(__file__).resolve().parents[1], args.upstream,
-                                        args.destination, args.output, apply=args.apply)
-        print(json.dumps(report, ensure_ascii=False, sort_keys=True))
+                                        args.destination, args.output, resolver=args.yt_dlp,
+                                        component_dir=args.component_dir, iscc=args.iscc, apply=args.apply)
+        print(json.dumps(report, sort_keys=True))
     except (ValueError, OSError, KeyError, TypeError, UnicodeError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
         parser.exit(1, 'Portable release build stopped: ' + str(error) + '\n')
 

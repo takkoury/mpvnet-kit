@@ -229,7 +229,7 @@ function Get-MaintenanceRestoreData($Receipt, [string]$Target) {
         files = @($record.files | ForEach-Object { [ordered]@{ path = $_.path; change = $(if (-not $_.changed) { 'unchanged' } elseif ($_.oldExists) { 'restore' } else { 'remove' }) } }) }
 }
 function Get-MaintenanceState {
-    param([string]$PlayerPath, [string]$ConfigDirectory = '', [string]$BackupRoot = '', [string]$PackageRoot = '')
+    param([string]$PlayerPath, [string]$ConfigDirectory = '', [string]$BackupRoot = '', [string]$PackageRoot = '', [switch]$SkipResolver)
     if (-not $PackageRoot) { $PackageRoot = Split-Path -Parent $PSScriptRoot }
     $view = [ordered]@{ mode = 'preview'; target = ''; targetSource = ''; targetSourceLabel = ''; targetExists = $false; packageVersion = $null; installedVersion = $null;
         action = 'blocked'; eligible = $false; reason = ''; files = @(); changedFiles = 0; addedFiles = 0; backupRoot = ''; planToken = '';
@@ -284,8 +284,10 @@ function Get-MaintenanceState {
                     $view.warnings += '更新前会完整备份已识别的旧配置；个人配置和未知文件不纳入备份或覆盖。'
                 }
             }
-            $install = Get-KitInstallPlan -PlayerPath $PlayerPath -ConfigDirectory $ConfigDirectory -BackupRoot $backup -PackageRoot $package.root; $state.install = $install
+            $install = Get-KitInstallPlan -PlayerPath $PlayerPath -ConfigDirectory $ConfigDirectory -BackupRoot $backup -PackageRoot $package.root -SkipResolver:$SkipResolver; $state.install = $install
             foreach ($file in $install.files) { Assert-MaintenanceRuntimePath $file.path }
+            $resolver = $install.resolver
+            if ($resolver) { $view.warnings += $resolver.message }
             $view.files = @($install.files | ForEach-Object { [ordered]@{ path = $_.path; change = $(if (-not $_.oldExists) { 'added' } elseif ($_.changed) { 'modified' } else { 'unchanged' }) } })
             if ($state.kind -eq 'managed') {
                 $view.installedVersion = $install.receipt.value.packageVersion
@@ -296,7 +298,12 @@ function Get-MaintenanceState {
                     $view.restoreKind = $state.restore.kind; $view.restorePreviousVersion = $state.restore.previousVersion; $view.canRestore = $true
                 } catch { $state.restoreError = Get-KitMaintenanceReason $_.Exception.Message; $view.warnings += ('无法还原上一步：' + $state.restoreError) }
             }
-            if ($state.kind -eq 'managed' -and -not @($install.files | Where-Object changed).Count) { $view.action = 'current'; $view.reason = '当前配置与此配置包一致，无需更新。'; $view.eligible = $false }
+            $needsResolver = $resolver -and $resolver.needed
+            if ($needsResolver) { $view.files += [ordered]@{ path = 'yt-dlp.exe'; change = 'added' } }
+            if ($state.kind -eq 'managed' -and -not @($install.files | Where-Object changed).Count) {
+                if ($needsResolver) { $view.action = 'install-resolver'; $view.reason = '将从安装包补齐网页播放组件。'; $view.eligible = $true }
+                else { $view.action = 'current'; $view.reason = '当前配置与此配置包一致，无需更新。'; $view.eligible = $false }
+            }
             elseif ($state.kind -eq 'clean') { $view.action = 'install'; $view.reason = '配置目录符合首次安装要求，可以开始安装。'; $view.eligible = $true }
             else { $view.action = 'update'; $view.reason = '配置检查通过，更新前将备份本次会修改的文件。'; $view.eligible = $true }
         }
@@ -331,8 +338,8 @@ function Get-MaintenanceState {
 }
 function Get-KitMaintenancePlan {
     [CmdletBinding()]
-    param([Parameter(Mandatory=$true)][string]$PlayerPath, [string]$ConfigDirectory = '', [string]$BackupRoot = '', [string]$PackageRoot = '')
-    return (Get-MaintenanceState $PlayerPath $ConfigDirectory $BackupRoot $PackageRoot).view
+    param([Parameter(Mandatory=$true)][string]$PlayerPath, [string]$ConfigDirectory = '', [string]$BackupRoot = '', [string]$PackageRoot = '', [switch]$SkipResolver)
+    return (Get-MaintenanceState $PlayerPath $ConfigDirectory $BackupRoot $PackageRoot -SkipResolver:$SkipResolver).view
 }
 function Assert-MaintenanceContext($State, [string]$PlayerPath, [string]$ConfigDirectory) {
     if ((Get-KitTargetContext -PlayerPath $PlayerPath -ConfigDirectory $ConfigDirectory).contextToken -cne $State.context.contextToken) { throw '配置目录来源或身份已变化，请重新检查。' }
@@ -565,9 +572,9 @@ function Invoke-MaintenanceRestore($State, [string]$PlayerPath, [string]$ConfigD
 function Invoke-KitMaintenance {
     [CmdletBinding()]
     param([Parameter(Mandatory=$true)][string]$PlayerPath, [string]$ConfigDirectory = '', [string]$BackupRoot = '', [string]$PackageRoot = '',
-        [ValidateSet('Apply', 'Restore', 'Recover')][string]$Operation = 'Apply', [Parameter(Mandatory=$true)][string]$ExpectedPlanToken)
+        [ValidateSet('Apply', 'Restore', 'Recover')][string]$Operation = 'Apply', [Parameter(Mandatory=$true)][string]$ExpectedPlanToken, [switch]$SkipResolver)
     if (-not $ExpectedPlanToken) { throw '执行前必须先检查并确认本次计划。' }
-    $state = Get-MaintenanceState $PlayerPath $ConfigDirectory $BackupRoot $PackageRoot
+    $state = Get-MaintenanceState $PlayerPath $ConfigDirectory $BackupRoot $PackageRoot -SkipResolver:$SkipResolver
     $token = if ($Operation -eq 'Restore') { $state.view.restorePlanToken } else { $state.view.planToken }
     if ($token -cne $ExpectedPlanToken) { throw '配置或操作计划已变化，请重新检查并确认。' }
     if ($Operation -eq 'Restore') { if (-not $state.view.canRestore) { throw ('无法还原上一步。' + $state.view.reason) } }
@@ -577,7 +584,7 @@ function Invoke-KitMaintenance {
     try {
         $mutex = Enter-KitMaintenanceMutex $state.context.target
         Add-MaintenancePlanLocks $state $locks
-        $current = Get-MaintenanceState $PlayerPath $ConfigDirectory $BackupRoot $PackageRoot
+        $current = Get-MaintenanceState $PlayerPath $ConfigDirectory $BackupRoot $PackageRoot -SkipResolver:$SkipResolver
         $currentToken = if ($Operation -eq 'Restore') { $current.view.restorePlanToken } else { $current.view.planToken }
         if ($currentToken -cne $ExpectedPlanToken) { throw '取得目录保护后，配置或操作计划已变化，请重新检查。' }
         if ($Operation -eq 'Restore') {
@@ -590,7 +597,14 @@ function Invoke-KitMaintenance {
             return [ordered]@{ mode = 'applied'; action = 'recover'; target = $state.context.target; changedFiles = $state.view.changedFiles; backupManifest = $state.pending.journalPath }
         }
         if ($Operation -eq 'Restore') { return Invoke-MaintenanceRestore $state $PlayerPath $ConfigDirectory $locks }
-        return Invoke-MaintenanceApply $state $PlayerPath $ConfigDirectory $locks
+        if ($state.view.action -eq 'install-resolver') {
+            $result = [ordered]@{ mode = 'applied'; action = 'install-resolver'; target = $state.context.target; changedFiles = 1; backupManifest = $null }
+        } else {
+            $result = Invoke-MaintenanceApply $state $PlayerPath $ConfigDirectory $locks
+        }
+        try { $result['installedResolver'] = [bool](& $script:MaintenanceCommon { param($Plan) Install-KitMissingResolver $Plan } $state.install) }
+        catch { throw ('配置已就绪，网页播放组件未能补装。请保留原文件，重新检查并重试。' + $_.Exception.Message) }
+        return $result
     } finally {
         foreach ($handle in $locks.Values) { $handle.Dispose() }
         Exit-KitMaintenanceMutex $mutex
@@ -607,7 +621,7 @@ function Write-KitMaintenanceResult($Value, [ValidateSet('Json', 'Text')][string
         return
     }
     $lines = New-Object 'System.Collections.Generic.List[string]'
-    $labels = @{ 'install-player' = '安装播放器与配置'; install = '首次安装'; update = '更新配置'; current = '无需更新'; blocked = '暂时无法继续'; recover = '恢复未完成的操作'; restore = '还原上一步配置' }
+    $labels = @{ 'install-player' = '安装播放器与配置'; 'install-resolver' = '补装网页播放组件'; install = '首次安装'; update = '更新配置'; current = '无需更新'; blocked = '暂时无法继续'; recover = '恢复未完成的操作'; restore = '还原上一步配置' }
     $lines.Add([string]$labels[$data['action']] + $(if ($data['mode'] -eq 'applied') { ' · 已完成' } else { ' · 检查结果' }))
     $lines.Add('配置目录：' + [string]$data['target'])
     if ($data['launcherPath']) { $lines.Add('播放器启动入口：' + [string]$data['launcherPath']) }

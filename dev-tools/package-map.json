@@ -2,8 +2,20 @@
   "schema": 1,
   "version": "0.6.0",
   "portable": {
-    "version": "0.7.0",
+    "version": "0.7.1",
     "files": [
+      {
+        "source": "licenses/yt-dlp-2026.11.23/LICENSE",
+        "destination": "licenses/yt-dlp-2026.11.23/LICENSE",
+        "component": "upstream",
+        "origin": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.11.23/LICENSE"
+      },
+      {
+        "source": "licenses/yt-dlp-2026.11.23/THIRD_PARTY_LICENSES.txt",
+        "destination": "licenses/yt-dlp-2026.11.23/THIRD_PARTY_LICENSES.txt",
+        "component": "upstream",
+        "origin": "https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.11.23/THIRD_PARTY_LICENSES.txt"
+      },
       {
         "source": "tools/portable-release.json",
         "destination": "tools/portable-release.json",
@@ -87,6 +99,204 @@
         "destination": "licenses/mpvnet-7.1.2.0/NGettext.Wpf-GPL-3.0.txt",
         "component": "upstream",
         "origin": "https://raw.githubusercontent.com/FFmpeg/FFmpeg/272c273d30f737632e6630458ed36a0bdbfbc3fc/COPYING.GPLv3"
+      },
+      {
+        "source": "tools/installer-home.psm1",
+        "destination": "tools/installer-home.psm1",
+        "component": "author",
+        "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      },
+      {
+        "source": "tools/installer-location.ps1",
+        "destination": "tools/installer-location.ps1",
+        "component": "author",
+        "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      },
+      {
+        "source": "tools/inno-maintenance.ps1",
+        "destination": "tools/inno-maintenance.ps1",
+        "component": "author",
+        "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      },
+      {
+        "source": "tools/browser-connection.psm1",
+        "destination": "tools/browser-connection.psm1",
+        "component": "author",
+        "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      },
+      {
+        "source": "tools/optional-tools.psm1",
+        "destination": "tools/optional-tools.psm1",
+        "component": "author",
+        "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      },
+      {
+        "source": "tools/KitWebPlayer.exe",
+        "destination": "tools/KitWebPlayer.exe",
+        "component": "author",
+        "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      },
+      {
+        "source": "tools/KitPlayerLaunch.exe",
+        "destination": "tools/KitPlayerLaunch.exe",
+        "component": "author",
+        "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      },
+      {
+        "source": "tools/installer-shortcuts.psm1",
+        "destination": "tools/installer-shortcuts.psm1",
+        "component": "author",
+        "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      },
+      {
+        "source": "dev-tools/build-ffmpeg.sh",
+        "destination": "licenses/optional-tools/build-ffmpeg.sh",
+        "component": "author",
+        "origin": "mpvnet-kit authors; MIT; corresponding FFmpeg build script"
+      },
+      {
+        "source": "licenses/optional-tools/deno-LICENSE.txt",
+        "destination": "licenses/optional-tools/deno-LICENSE.txt",
+        "component": "upstream",
+        "origin": "https://raw.githubusercontent.com/denoland/deno/v2.9.8/LICENSE.md"
+      },
+      {
+        "source": "licenses/optional-tools/deno-Node-LICENSE.txt",
+        "destination": "licenses/optional-tools/deno-Node-LICENSE.txt",
+        "component": "upstream",
+        "origin": "https://raw.githubusercontent.com/denoland/deno/v2.9.8/cli/tsc/dts/node/LICENSE"
+      },
+      {
+        "source": "licenses/optional-tools/deno-TypeScript-LICENSE.txt",
+        "destination": "licenses/optional-tools/deno-TypeScript-LICENSE.txt",
+        "component": "upstream",
+        "origin": "https://raw.githubusercontent.com/microsoft/TypeScript/v6.0.3/LICENSE.txt"
+      },
+      {
+        "source": "licenses/optional-tools/deno-TypeScript-ThirdPartyNotice.txt",
+        "destination": "licenses/optional-tools/deno-TypeScript-ThirdPartyNotice.txt",
+        "component": "upstream",
+        "origin": "https://raw.githubusercontent.com/microsoft/TypeScript/v6.0.3/ThirdPartyNoticeText.txt"
+      },
+      {
+        "source": "licenses/optional-tools/deno-Undici-LICENSE.txt",
+        "destination": "licenses/optional-tools/deno-Undici-LICENSE.txt",
+        "component": "upstream",
+        "origin": "https://raw.githubusercontent.com/denoland/deno/v2.9.8/cli/tsc/dts/node/undici/LICENSE"
+      },
+      {
+        "source": "licenses/optional-tools/deno-V8-LICENSE.txt",
+        "destination": "licenses/optional-tools/deno-V8-LICENSE.txt",
+        "component": "upstream",
+        "origin": "https://raw.githubusercontent.com/denoland/v8/ac1e23989121713ca642f6650b34deff7b686896/LICENSE"
+      },
+      {
+        "source": "licenses/optional-tools/deno-crate-notices.txt",
+        "destination": "licenses/optional-tools/deno-crate-notices.txt",
+        "component": "upstream",
+        "origin": "https://raw.githubusercontent.com/denoland/deno/v2.9.8/Cargo.lock (notices obtained from listed checksum-verified crates.io source archives)"
+      },
+      {
+        "source": "licenses/optional-tools/deno-rust-COPYRIGHT.txt",
+        "destination": "licenses/optional-tools/deno-rust-COPYRIGHT.txt",
+        "component": "upstream",
+        "origin": "https://raw.githubusercontent.com/rust-lang/rust/59807616e1fa2540724bfbac14d7976d7e4a3860/COPYRIGHT"
+      },
+      {
+        "source": "licenses/optional-tools/deno-rust-LICENSE-APACHE.txt",
+        "destination": "licenses/optional-tools/deno-rust-LICENSE-APACHE.txt",
+        "component": "upstream",
+        "origin": "https://raw.githubusercontent.com/rust-lang/rust/59807616e1fa2540724bfbac14d7976d7e4a3860/LICENSE-APACHE"
+      },
+      {
+        "source": "licenses/optional-tools/deno-rust-LICENSE-MIT.txt",
+        "destination": "licenses/optional-tools/deno-rust-LICENSE-MIT.txt",
+        "component": "upstream",
+        "origin": "https://raw.githubusercontent.com/rust-lang/rust/59807616e1fa2540724bfbac14d7976d7e4a3860/LICENSE-MIT"
+      },
+      {
+        "source": "licenses/optional-tools/ffmpeg-COPYING.GPLv2.txt",
+        "destination": "licenses/optional-tools/ffmpeg-COPYING.GPLv2.txt",
+        "component": "upstream",
+        "origin": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz (COPYING.GPLv2)"
+      },
+      {
+        "source": "licenses/optional-tools/ffmpeg-mingw-w64-copyright.txt",
+        "destination": "licenses/optional-tools/ffmpeg-mingw-w64-copyright.txt",
+        "component": "upstream",
+        "origin": "https://archive.ubuntu.com/ubuntu/pool/universe/m/mingw-w64/mingw-w64-common_11.0.1-3build1_all.deb (copyright)"
+      },
+      {
+        "source": "licenses/optional-tools/libwebp-COPYING.txt",
+        "destination": "licenses/optional-tools/libwebp-COPYING.txt",
+        "component": "upstream",
+        "origin": "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz (COPYING)"
+      },
+      {
+        "source": "licenses/optional-tools/libwebp-PATENTS.txt",
+        "destination": "licenses/optional-tools/libwebp-PATENTS.txt",
+        "component": "upstream",
+        "origin": "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz (PATENTS)"
+      },
+      {
+        "source": "licenses/optional-tools/python-LICENSE.txt",
+        "destination": "licenses/optional-tools/python-LICENSE.txt",
+        "component": "upstream",
+        "origin": "https://www.python.org/ftp/python/3.13.15/python-3.13.15-embed-amd64.zip (LICENSE.txt)"
+      },
+      {
+        "source": "licenses/optional-tools/url-scheme-handler-LICENSE.txt",
+        "destination": "licenses/optional-tools/url-scheme-handler-LICENSE.txt",
+        "component": "upstream",
+        "origin": "https://raw.githubusercontent.com/LuckyPuppy514/url-scheme-handler/v1.0.4/LICENSE"
+      },
+      {
+        "source": "licenses/optional-tools/url-scheme-handler-crate-notices.txt",
+        "destination": "licenses/optional-tools/url-scheme-handler-crate-notices.txt",
+        "component": "upstream",
+        "origin": "https://github.com/LuckyPuppy514/url-scheme-handler/releases/download/v1.0.4/url-scheme-handler.exe (notices obtained from crates.io source archives identified by versioned compiler paths in the official executable)"
+      },
+      {
+        "source": "licenses/optional-tools/url-scheme-handler-rust-COPYRIGHT.txt",
+        "destination": "licenses/optional-tools/url-scheme-handler-rust-COPYRIGHT.txt",
+        "component": "upstream",
+        "origin": "https://raw.githubusercontent.com/rust-lang/rust/f6e511eec7342f59a25f7c0534f1dbea00d01b14/COPYRIGHT"
+      },
+      {
+        "source": "licenses/optional-tools/url-scheme-handler-rust-LICENSE-APACHE.txt",
+        "destination": "licenses/optional-tools/url-scheme-handler-rust-LICENSE-APACHE.txt",
+        "component": "upstream",
+        "origin": "https://raw.githubusercontent.com/rust-lang/rust/f6e511eec7342f59a25f7c0534f1dbea00d01b14/LICENSE-APACHE"
+      },
+      {
+        "source": "licenses/optional-tools/url-scheme-handler-rust-LICENSE-MIT.txt",
+        "destination": "licenses/optional-tools/url-scheme-handler-rust-LICENSE-MIT.txt",
+        "component": "upstream",
+        "origin": "https://raw.githubusercontent.com/rust-lang/rust/f6e511eec7342f59a25f7c0534f1dbea00d01b14/LICENSE-MIT"
+      },
+      {
+        "source": "licenses/optional-tools/x264-COPYING.txt",
+        "destination": "licenses/optional-tools/x264-COPYING.txt",
+        "component": "upstream",
+        "origin": "https://codeload.github.com/mirror/x264/tar.gz/31e19f92f00c7003fa115047ce50978bc98c3a0d (COPYING)"
+      },
+      {
+        "source": "licenses/optional-tools/zlib-LICENSE.txt",
+        "destination": "licenses/optional-tools/zlib-LICENSE.txt",
+        "component": "upstream",
+        "origin": "https://zlib.net/fossils/zlib-1.3.1.tar.gz (LICENSE)"
+      },
+      {
+        "source": "licenses/optional-tools/dav1d-COPYING.txt",
+        "destination": "licenses/optional-tools/dav1d-COPYING.txt",
+        "component": "upstream",
+        "origin": "https://download.videolan.org/pub/videolan/dav1d/1.5.3/dav1d-1.5.3.tar.xz (COPYING)"
+      },
+      {
+        "source": "licenses/inno-6.7.4/LICENSE.txt",
+        "destination": "licenses/inno-6.7.4/LICENSE.txt",
+        "component": "upstream",
+        "origin": "https://raw.githubusercontent.com/jrsoftware/issrc/is-6_7_4/license.txt"
       }
     ]
   },
@@ -136,6 +346,60 @@
     {
       "source": "config/script-modules/feedback.lua",
       "destination": "config/script-modules/feedback.lua",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "config/script-modules/web-source.lua",
+      "destination": "config/script-modules/web-source.lua",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "config/script-modules/web-resume.lua",
+      "destination": "config/script-modules/web-resume.lua",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "config/script-modules/bilibili-catalog.lua",
+      "destination": "config/script-modules/bilibili-catalog.lua",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "config/script-modules/bilibili-live.lua",
+      "destination": "config/script-modules/bilibili-live.lua",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "config/script-modules/live-playback.lua",
+      "destination": "config/script-modules/live-playback.lua",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "config/script-modules/network-resume.lua",
+      "destination": "config/script-modules/network-resume.lua",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "config/script-modules/ytdl-result.lua",
+      "destination": "config/script-modules/ytdl-result.lua",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "config/script-modules/online-tracks.lua",
+      "destination": "config/script-modules/online-tracks.lua",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "config/script-modules/youtube-catalog.lua",
+      "destination": "config/script-modules/youtube-catalog.lua",
       "component": "author",
       "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
     },
@@ -276,12 +540,6 @@
       "destination": "assets/screenshots/settings-shortcuts.png",
       "component": "author",
       "origin": "mpvnet-kit authors; current shortcut controls rendered with isolated player state"
-    },
-    {
-      "source": "docs/upgrade-notice.txt",
-      "destination": "docs/upgrade-notice.txt",
-      "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
     },
     {
       "source": "assets/screenshots/settings.png",
@@ -460,6 +718,18 @@
     {
       "source": "config/helpers/media-path-action.ps1",
       "destination": "config/helpers/media-path-action.ps1",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "config/helpers/system-http-proxy.ps1",
+      "destination": "config/helpers/system-http-proxy.ps1",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "config/browser/youtube-play-event.txt",
+      "destination": "config/browser/youtube-play-event.txt",
       "component": "author",
       "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
     },
@@ -858,6 +1128,30 @@
       "destination": "config/helpers/KitSettings.exe",
       "component": "author",
       "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "config/browser/external-player.user.js",
+      "destination": "config/browser/external-player.user.js",
+      "component": "upstream",
+      "origin": "https://github.com/LuckyPuppy514/external-player/tree/95f4502b5b04af17d43a6cd864054e20870d660d; kit presets; pako 2.0.4"
+    },
+    {
+      "source": "config/browser/guide.html",
+      "destination": "config/browser/guide.html",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "licenses/external-player-1.2.7/LICENSE",
+      "destination": "licenses/external-player-1.2.7/LICENSE",
+      "component": "upstream",
+      "origin": "https://github.com/LuckyPuppy514/external-player/tree/95f4502b5b04af17d43a6cd864054e20870d660d"
+    },
+    {
+      "source": "licenses/external-player-1.2.7/pako-LICENSE",
+      "destination": "licenses/external-player-1.2.7/pako-LICENSE",
+      "component": "upstream",
+      "origin": "https://github.com/nodeca/pako/tree/2.0.4"
     }
   ]
 }

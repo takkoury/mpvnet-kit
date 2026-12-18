@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -85,6 +86,381 @@ public class KitInstallerButton : Button
         path.AddArc(rect.Right - diameter, rect.Top, diameter, diameter, 270, 90);
         path.AddArc(rect.Right - diameter, rect.Bottom - diameter, diameter, diameter, 0, 90);
         path.AddArc(rect.Left, rect.Bottom - diameter, diameter, diameter, 90, 90); path.CloseFigure(); return path;
+    }
+}
+
+// The full package uses the same frame, native keyboard handling and selectable paths.
+public sealed class KitComponentInstallerPage : Panel
+{
+    readonly float scale;
+    readonly Font bodyFont = new Font("Microsoft YaHei UI", 9.75f);
+    readonly Font smallFont = new Font("Microsoft YaHei UI", 9f);
+    readonly Font headingFont = new Font("Microsoft YaHei UI", 12f, FontStyle.Bold);
+    readonly Font titleFont = new Font("Microsoft YaHei UI", 16f, FontStyle.Bold);
+    readonly Panel viewport, footer;
+    readonly TableLayoutPanel body, home, conflict, result, sites, browser;
+    readonly RowStyle hintHeight, sitesHeight, warningHeight, retainedHeight, detailsHeight, browserHeight, summaryHeight, directoryHeight, launcherHeight;
+    readonly Dictionary<string, Label> statuses = new Dictionary<string, Label>();
+    readonly List<TableLayoutPanel> columns = new List<TableLayoutPanel>();
+    string page;
+    static readonly Color Muted = Color.FromArgb(177, 180, 182);
+    static readonly Color Accent = Color.FromArgb(145, 205, 229);
+    static readonly Color Line = Color.FromArgb(48, 49, 51);
+    public readonly KitInstallerButton Browse, Details, Restore, Back, Guide, Primary;
+    public readonly KitInstallerTextBox DirectoryPath, CurrentMapping, TargetMapping, ResultPath, LauncherPath, BrowserPath, DetailText;
+    public readonly Label Hint, PreviousSelection, CoreName, CoreStatus, Warning, Retained, ResultTitle, ResultSummary, BrowserHint;
+    public readonly RadioButton KeepMapping, SwitchMapping;
+    public readonly Dictionary<string, CheckBox> Options = new Dictionary<string, CheckBox>();
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    static extern int SetWindowTheme(IntPtr hwnd, string application, string idList);
+
+    public KitComponentInstallerPage(float scale)
+    {
+        this.scale = scale;
+        Dock = DockStyle.Fill; BackColor = Color.FromArgb(22, 22, 22); ForeColor = Color.FromArgb(240, 240, 240);
+        Font = bodyFont;
+        viewport = new Panel { Dock = DockStyle.Fill, AutoScroll = true, TabIndex = 0 };
+        viewport.HandleCreated += delegate { SetWindowTheme(viewport.Handle, "DarkMode_Explorer", null); };
+        footer = new Panel { Dock = DockStyle.Bottom, Height = Px(63), BackColor = Color.FromArgb(27, 27, 27), TabIndex = 1 };
+        Controls.Add(viewport);
+        Controls.Add(footer);
+        var footerRule = new Panel { Dock = DockStyle.Top, Height = Px(1), BackColor = Line };
+        footer.Controls.Add(footerRule);
+        Details = Button("查看详情", 86); Details.Subtle = true; Details.Disclosure = true;
+        Restore = Button("还原上次操作", 132); Restore.Subtle = true;
+        Back = Button("返回", 70); Back.Subtle = true;
+        Guide = Button("设置网页播放按钮…", 174); Guide.Subtle = true; Guide.ForeColor = Accent;
+        Primary = Button("安装", 148); Primary.Primary = true;
+        footer.Controls.AddRange(new Control[] { Back, Details, Restore, Guide, Primary });
+        for (int i = 0; i < footer.Controls.Count; i++) footer.Controls[i].TabIndex = i;
+        footer.Layout += delegate { LayoutFooter(); };
+
+        body = Section();
+        body.Dock = DockStyle.Top; body.AutoSize = true; body.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        body.Padding = new Padding(Px(24), Px(18), Px(24), Px(12));
+        viewport.Controls.Add(body);
+
+        home = Section();
+        home.Controls.Add(Label("安装目录", titleFont), 0, AddRow(home, 30));
+        var destination = Section(2);
+        destination.ColumnStyles[1] = new ColumnStyle(SizeType.Absolute, Px(95));
+        destination.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 100);
+        DirectoryPath = PathBox("安装目录", true);
+        Browse = Button("浏览…(&B)", 95); Browse.Dock = DockStyle.Fill;
+        var directoryBox = PathSurface(DirectoryPath);
+        directoryBox.Margin = new Padding(0, Px(3), Px(9), Px(3));
+        destination.Controls.Add(directoryBox, 0, AddRow(destination, 39));
+        destination.Controls.Add(Browse, 1, 0);
+        home.Controls.Add(destination, 0, AddRow(home, 39));
+        Hint = Label("", smallFont, Muted);
+        home.Controls.Add(Hint, 0, AddRow(home, 22));
+        hintHeight = home.RowStyles[home.RowCount - 1];
+        Hint.TextChanged += delegate {
+            hintHeight.Height = Px(Hint.Text.Length == 0 ? 22 : 41);
+            if (page == "home") ArrangeBody();
+        };
+        AddRule(home);
+
+        var componentHeading = Section(2);
+        componentHeading.ColumnStyles[0] = new ColumnStyle(SizeType.Percent, 100);
+        componentHeading.ColumnStyles[1] = new ColumnStyle(SizeType.Absolute, Px(130));
+        componentHeading.Controls.Add(Label("安装组件", headingFont), 0, AddRow(componentHeading, 43));
+        PreviousSelection = Label("", smallFont, Muted, ContentAlignment.MiddleRight);
+        componentHeading.Controls.Add(PreviousSelection, 1, 0);
+        home.Controls.Add(componentHeading, 0, AddRow(home, 43));
+
+        var core = ComponentRow(40);
+        core.Controls.Add(Label("✓", bodyFont, Muted, ContentAlignment.MiddleCenter), 0, 0);
+        CoreName = Label("mpv.net 与 kit 本体", bodyFont);
+        CoreStatus = Label("必需", smallFont, Muted, ContentAlignment.MiddleRight);
+        core.Controls.Add(CoreName, 1, 0);
+        core.Controls.Add(CoreStatus, 2, 0);
+        AddRule(home); home.Controls.Add(core, 0, AddRow(home, 40));
+        AddOption("ffmpeg", "FFmpeg", "导出视频片段、提取字幕行", 54);
+        AddOption("python", "Python", "转换 B 站弹幕", 54);
+        AddOption("ytdlp", "yt-dlp", "解析网站视频链接", 54);
+        AddOption("web", "从网页打开 mpv.net",
+            "本机安装 URL Scheme Handler。在 Chrome、Edge 等 Chromium 浏览器中确认安装 Tampermonkey 扩展和预配置版 External Player 脚本。", 83);
+
+        sites = Section(3);
+        sites.AccessibleName = "启用网页按钮的网站";
+        sites.ColumnStyles[0] = new ColumnStyle(SizeType.Absolute, Px(36));
+        sites.ColumnStyles[1] = new ColumnStyle(SizeType.Absolute, Px(80));
+        sites.ColumnStyles[2] = new ColumnStyle(SizeType.Percent, 100);
+        Options.Add("bilibili", Check("B 站"));
+        Options.Add("youtube", Check("YouTube"));
+        sites.Controls.Add(Options["bilibili"], 1, AddRow(sites, 28));
+        sites.Controls.Add(Options["youtube"], 2, 0);
+        home.Controls.Add(sites, 0, AddRow(home, 34));
+        sitesHeight = home.RowStyles[home.RowCount - 1];
+        Warning = Label("播放所选站点的视频需要 yt-dlp。可在此勾选，也可稍后安装。", smallFont,
+            Color.FromArgb(225, 210, 185));
+        Warning.BackColor = Color.FromArgb(39, 35, 29);
+        Warning.Padding = new Padding(Px(10), 0, Px(10), 0);
+        home.Controls.Add(Warning, 0, AddRow(home, 40));
+        warningHeight = home.RowStyles[home.RowCount - 1];
+        Retained = Label("", smallFont, Muted);
+        home.Controls.Add(Retained, 0, AddRow(home, 0));
+        retainedHeight = home.RowStyles[home.RowCount - 1];
+        Retained.TextChanged += delegate {
+            SetRowVisible(Retained, retainedHeight, Retained.Text.Length > 0, 30);
+            if (page == "home") ArrangeBody();
+        };
+        body.Controls.Add(home, 0, AddRow(body, HeightOf(home)));
+
+        conflict = Section();
+        conflict.Controls.Add(Label("网页按钮已关联其他播放器", titleFont), 0, AddRow(conflict, 40));
+        conflict.Controls.Add(Label("请选择今后从网页打开的播放器。", bodyFont, Muted), 0, AddRow(conflict, 42));
+        var choices = Section();
+        choices.AccessibleName = "网页按钮关联的播放器";
+        KeepMapping = Radio("保留现有关联");
+        SwitchMapping = Radio("改用此安装目录中的播放器");
+        choices.Controls.Add(KeepMapping, 0, AddRow(choices, 30));
+        CurrentMapping = PathBox("现有关联播放器", false);
+        choices.Controls.Add(CurrentMapping, 0, AddRow(choices, 49));
+        AddRule(choices);
+        choices.Controls.Add(SwitchMapping, 0, AddRow(choices, 34));
+        TargetMapping = PathBox("此安装目录中的播放器", false);
+        choices.Controls.Add(TargetMapping, 0, AddRow(choices, 49));
+        conflict.Controls.Add(choices, 0, AddRow(conflict, HeightOf(choices)));
+        body.Controls.Add(conflict, 0, AddRow(body, HeightOf(conflict)));
+
+        result = Section();
+        ResultTitle = Label("", titleFont);
+        result.Controls.Add(ResultTitle, 0, AddRow(result, 42));
+        ResultPath = PathBox("安装目录", false);
+        directoryHeight = AddResultPath(result, "安装目录", ResultPath);
+        LauncherPath = PathBox("启动入口", false);
+        launcherHeight = AddResultPath(result, "启动入口", LauncherPath);
+        ResultSummary = Label("", bodyFont, Muted, ContentAlignment.TopLeft);
+        ResultSummary.Padding = new Padding(0, Px(7), 0, Px(3));
+        result.Controls.Add(ResultSummary, 0, AddRow(result, 35));
+        summaryHeight = result.RowStyles[result.RowCount - 1];
+
+        browser = Section();
+        browser.Padding = new Padding(Px(12), Px(7), Px(12), Px(7));
+        browser.BackColor = Color.FromArgb(27, 30, 32);
+        browser.Controls.Add(Label("从网页打开 mpv.net", headingFont), 0, AddRow(browser, 30));
+        browser.Controls.Add(Label("网页按钮将打开以下播放器。", bodyFont, Muted), 0, AddRow(browser, 27));
+        BrowserPath = PathBox("网页按钮关联的播放器", false);
+        browser.Controls.Add(BrowserPath, 0, AddRow(browser, 43));
+        BrowserHint = Label("", smallFont, Muted);
+        browser.Controls.Add(BrowserHint, 0, AddRow(browser, 42));
+        result.Controls.Add(browser, 0, AddRow(result, HeightOf(browser)));
+        browserHeight = result.RowStyles[result.RowCount - 1];
+        body.Controls.Add(result, 0, AddRow(body, HeightOf(result)));
+
+        DetailText = PathBox("完整检查详情", false);
+        DetailText.Margin = new Padding(0, Px(10), 0, 0);
+        body.Controls.Add(DetailText, 0, AddRow(body, 0));
+        detailsHeight = body.RowStyles[body.RowCount - 1];
+        foreach (var layout in columns) layout.GrowStyle = TableLayoutPanelGrowStyle.FixedSize;
+        SetHomeNotices(false, false);
+        SetPage("home");
+    }
+
+    public void SetPage(string value)
+    {
+        if (page == value) return;
+        page = value;
+        body.SuspendLayout();
+        try {
+            home.Visible = value == "home"; conflict.Visible = value == "conflict"; result.Visible = value == "result";
+            Back.Visible = value == "conflict"; Details.Visible = value != "conflict";
+            SetDetails(false);
+            ArrangeBody();
+        } finally { body.ResumeLayout(true); }
+        viewport.AutoScrollPosition = Point.Empty;
+    }
+    public void SetHomeNotices(bool showSites, bool showWarning)
+    {
+        SetRowVisible(sites, sitesHeight, showSites, 34);
+        SetRowVisible(Warning, warningHeight, showWarning, 40);
+        if (page == "home") ArrangeBody();
+    }
+    public void SetComponentStatus(string id, string value, bool willInstall)
+    {
+        statuses[id].Text = value;
+        statuses[id].ForeColor = willInstall ? Accent : Muted;
+    }
+    public void SetResult(string summary, bool showDirectory, bool showLauncher, bool showBrowser)
+    {
+        ResultSummary.Text = summary;
+        SetRowVisible(ResultSummary, summaryHeight, summary.Length > 0, Math.Max(34, 14 + 22 * summary.Split('\n').Length));
+        SetRowVisible(ResultPath.Parent.Parent, directoryHeight, showDirectory, 47);
+        SetRowVisible(LauncherPath.Parent.Parent, launcherHeight, showLauncher, 47);
+        SetRowVisible(browser, browserHeight, showBrowser, HeightOf(browser));
+        if (page == "result") ArrangeBody();
+    }
+    public void SetDetails(bool expanded)
+    {
+        SetRowVisible(DetailText, detailsHeight, expanded, 185);
+        Details.Expanded = expanded;
+        Details.AccessibleName = expanded ? "收起详情" : "查看详情";
+        if (expanded && Visible) viewport.ScrollControlIntoView(DetailText);
+    }
+
+    void ArrangeBody()
+    {
+        body.RowStyles[0].Height = page == "home" ? Px(HeightOf(home)) : 0;
+        body.RowStyles[1].Height = page == "conflict" ? Px(HeightOf(conflict)) : 0;
+        body.RowStyles[2].Height = page == "result" ? Px(HeightOf(result)) : 0;
+        body.PerformLayout();
+    }
+    void LayoutFooter()
+    {
+        int left = Px(24), center = Px(14);
+        Primary.Location = new Point(footer.ClientSize.Width - Px(24) - Primary.Width, center);
+        foreach (var button in new[] { Back, Guide, Details, Restore }) {
+            button.Location = new Point(left, center);
+            if (button.Visible) left += button.Width + Px(4);
+        }
+    }
+    void SetRowVisible(Control child, RowStyle height, bool visible, int points)
+    {
+        child.Visible = visible; height.Height = visible ? Px(points) : 0;
+    }
+    int Px(int value) { return (int)Math.Round(scale * value); }
+    int HeightOf(TableLayoutPanel layout)
+    {
+        float height = layout.Padding.Vertical;
+        foreach (RowStyle style in layout.RowStyles) height += style.Height;
+        return (int)Math.Round(height / scale);
+    }
+    TableLayoutPanel Section(int count = 1)
+    {
+        var layout = new TableLayoutPanel { ColumnCount = count, RowCount = 0, Dock = DockStyle.Fill,
+            Margin = Padding.Empty, Padding = Padding.Empty, TabStop = false };
+        for (int i = 0; i < count; i++) layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / count));
+        columns.Add(layout);
+        return layout;
+    }
+    int AddRow(TableLayoutPanel panel, int points)
+    {
+        int row = panel.RowCount++;
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, Px(points)));
+        return row;
+    }
+    void AddRule(TableLayoutPanel layout)
+    {
+        layout.Controls.Add(new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Line }, 0, AddRow(layout, 1));
+    }
+    Label Label(string text, Font font, Color? color = null, ContentAlignment alignment = ContentAlignment.MiddleLeft)
+    {
+        return new Label { Text = text, Font = font, ForeColor = color ?? ForeColor, TextAlign = alignment,
+            Dock = DockStyle.Fill, Margin = Padding.Empty, UseMnemonic = false };
+    }
+    KitInstallerButton Button(string text, int width)
+    {
+        return new KitInstallerButton { Text = text, Font = bodyFont, Size = new Size(Px(width), Px(36)), Margin = Padding.Empty };
+    }
+    KitInstallerTextBox PathBox(string accessibleName, bool directory)
+    {
+        return new KitInstallerTextBox { AccessibleName = accessibleName, ReadOnly = true,
+            Font = directory ? bodyFont : smallFont, Multiline = !directory, WordWrap = !directory,
+            ScrollBars = directory ? ScrollBars.None : ScrollBars.Vertical,
+            Dock = DockStyle.Fill, Margin = Padding.Empty, BorderStyle = BorderStyle.None,
+            BackColor = Color.FromArgb(32, 32, 32), ForeColor = ForeColor };
+    }
+    Panel PathSurface(KitInstallerTextBox path)
+    {
+        var surface = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty,
+            Padding = new Padding(Px(8), Px(6), Px(5), Px(3)), BackColor = path.BackColor };
+        surface.Controls.Add(path);
+        return surface;
+    }
+    CheckBox Check(string name)
+    {
+        return new KitInstallerCheckBox { Text = name, AccessibleName = name, Font = bodyFont, ForeColor = ForeColor,
+            Dock = DockStyle.Fill, Margin = Padding.Empty };
+    }
+    RadioButton Radio(string name)
+    {
+        return new RadioButton { Text = name, AccessibleName = name, Font = bodyFont, ForeColor = ForeColor,
+            FlatStyle = FlatStyle.Flat, Dock = DockStyle.Fill, Margin = Padding.Empty };
+    }
+    TableLayoutPanel ComponentRow(int height)
+    {
+        var layout = Section(3);
+        layout.ColumnStyles[0] = new ColumnStyle(SizeType.Absolute, Px(32));
+        layout.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 100);
+        layout.ColumnStyles[2] = new ColumnStyle(SizeType.Absolute, Px(147));
+        AddRow(layout, height);
+        return layout;
+    }
+    void AddOption(string id, string name, string description, int height)
+    {
+        AddRule(home);
+        var row = ComponentRow(height);
+        var check = Check(name);
+        ((KitInstallerCheckBox)check).ShowText = false;
+        Options[id] = check;
+        row.Controls.Add(check, 0, 0);
+        var copy = Section();
+        var title = Label(name, bodyFont, null, ContentAlignment.BottomLeft);
+        var subtitle = Label(description, smallFont, Muted, ContentAlignment.TopLeft);
+        subtitle.Padding = new Padding(0, Px(2), 0, 0);
+        copy.Controls.Add(title, 0, AddRow(copy, 25));
+        copy.Controls.Add(subtitle, 0, AddRow(copy, height - 25));
+        row.Controls.Add(copy, 1, 0);
+        var status = Label("", smallFont, Muted, ContentAlignment.MiddleRight);
+        statuses[id] = status;
+        row.Controls.Add(status, 2, 0);
+        foreach (var control in new Control[] { title, subtitle, status }) {
+            control.Click += delegate { if (check.Enabled) { check.Focus(); check.Checked = !check.Checked; } };
+            control.Cursor = Cursors.Hand;
+        }
+        home.Controls.Add(row, 0, AddRow(home, height));
+    }
+    RowStyle AddResultPath(TableLayoutPanel layout, string title, KitInstallerTextBox value)
+    {
+        var line = Section(2);
+        line.ColumnStyles[0] = new ColumnStyle(SizeType.Absolute, Px(78));
+        line.ColumnStyles[1] = new ColumnStyle(SizeType.Percent, 100);
+        line.Controls.Add(Label(title, smallFont, Muted), 0, AddRow(line, 47));
+        var surface = PathSurface(value);
+        surface.Margin = new Padding(0, Px(3), 0, Px(4));
+        line.Controls.Add(surface, 1, 0);
+        layout.Controls.Add(line, 0, AddRow(layout, 47));
+        return layout.RowStyles[layout.RowCount - 1];
+    }
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing) { bodyFont.Dispose(); smallFont.Dispose(); headingFont.Dispose(); titleFont.Dispose(); }
+    }
+}
+
+sealed class KitInstallerCheckBox : CheckBox
+{
+    internal bool ShowText = true;
+    public KitInstallerCheckBox()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        float scale = e.Graphics.DpiX / 96f;
+        int side = (int)Math.Round(15 * scale), left = (int)Math.Round(3 * scale);
+        Rectangle box = new Rectangle(left, (Height - side) / 2, side, side);
+        e.Graphics.Clear(BackColor);
+        Color outline = !Enabled ? Color.DimGray : Focused ? Color.FromArgb(143, 218, 244) : Color.FromArgb(142, 145, 147);
+        using (var fill = new SolidBrush(Checked && Enabled ? Color.FromArgb(8, 121, 167) : Color.FromArgb(37, 37, 37)))
+            e.Graphics.FillRectangle(fill, box);
+        using (var pen = new Pen(outline, Math.Max(1f, scale))) e.Graphics.DrawRectangle(pen, box);
+        if (Checked) {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var pen = new Pen(Enabled ? ForeColor : Color.DarkGray, Math.Max(1.5f, 1.6f * scale)))
+                e.Graphics.DrawLines(pen, new[] { new PointF(box.Left + 3 * scale, box.Top + 7 * scale),
+                    new PointF(box.Left + 6 * scale, box.Top + 10 * scale), new PointF(box.Left + 12 * scale, box.Top + 4 * scale) });
+        }
+        if (ShowText) {
+            int start = box.Right + (int)Math.Round(7 * scale);
+            var bounds = new Rectangle(start, 0, Math.Max(0, Width - start), Height);
+            TextRenderer.DrawText(e.Graphics, Text, Font, bounds, Enabled ? ForeColor : Color.DarkGray,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+        }
     }
 }
 

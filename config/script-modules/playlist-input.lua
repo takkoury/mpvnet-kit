@@ -7,6 +7,7 @@ function M.new(mp, utils, feedback, read_include_images)
     local session = string.format('%.0f-%.0f', mp.get_property_number('pid', 0), mp.get_time() * 1000000)
     local sequence, pending, saving, closing = 0, nil, nil, false
     local last_save_path = ''
+    local expanded_entry
     -- These are per-entry loading policies, not another queue or title store.
     -- mpv owns both the IDs and the titles parsed from the validated M3U body.
     local exact_entries = {}
@@ -46,13 +47,16 @@ function M.new(mp, utils, feedback, read_include_images)
         pending = nil
         if old then
             if old.handle then mp.abort_async_command(old.handle) end
-            os.remove(old.path)
+            if old.path then os.remove(old.path) end
+            if old.hook then old.hook:cont() end
         end
     end
 
     mp.observe_property('playlist', 'native', function()
         local live = {}
-        for _, entry in ipairs(mp.get_property_native('playlist', {})) do
+        local list = mp.get_property_native('playlist', {})
+        if pending and pending.catalog_entry and (#list ~= 1 or list[1].id ~= pending.catalog_entry) then retire() end
+        for _, entry in ipairs(list) do
             if entry.id ~= nil then live[entry.id] = entry.filename end
         end
         for id, policy in pairs(exact_entries) do
@@ -73,6 +77,9 @@ function M.new(mp, utils, feedback, read_include_images)
         native_entry_required='此格式请拖入播放器主窗口打开',
         parent_unavailable='播放器已不可用，请重新打开',
         input_unavailable='无法读取所选文件或剪贴板',
+        clipboard_url_empty='剪贴板中没有网址',
+        clipboard_url_invalid='剪贴板网址无效',
+        clipboard_url_multiple='同一行有多个网址，请每行放一个',
         input_too_large='文件数量或路径内容过多，未修改播放列表',
         playlist_read_failed='未能读取播放列表，请检查文件内容或编码',
         playlist_core_unavailable='无法读取播放列表，请检查播放器组件是否完整',
@@ -132,7 +139,7 @@ function M.new(mp, utils, feedback, read_include_images)
         return segments
     end
 
-    local function load_list_segment(segment, replace, generation)
+    local function load_list_segment(segment, mode, generation, position)
         local before = {}
         for _, entry in ipairs(mp.get_property_native('playlist', {})) do
             if entry.id ~= nil then before[entry.id] = true end
@@ -145,8 +152,7 @@ function M.new(mp, utils, feedback, read_include_images)
             local ok, err = mp.set_property('options/metadata-codepage', 'utf-8')
             if not ok then return err or 'encoding' end
         end
-        local _, err = mp.command_native({'loadlist', segment.path,
-            replace and 'replace' or 'append'})
+        local _, err = mp.command_native({'loadlist', segment.path, mode, position})
         -- The source has already been decoded by the helper. Only the synchronous
         -- parse of our normalized UTF-8 transport needs this temporary override.
         if forced and mp.get_property('options/metadata-codepage') == 'utf-8' then
@@ -193,7 +199,7 @@ function M.new(mp, utils, feedback, read_include_images)
                 local segment = segments[index]
                 local last = segment.last
                 local replace = mode == 'open' and not replaced
-                local err = load_list_segment(segment, replace, generation)
+                local err = load_list_segment(segment, replace and 'replace' or 'append', generation)
                 if err then failed = failed + last-index+1
                 elseif replace then
                     replaced = true
@@ -218,7 +224,7 @@ function M.new(mp, utils, feedback, read_include_images)
                 if err then failed = failed + 1
                 elseif replace then
                     replaced = true
-                    if not closing and generation == sequence then mp.set_property_native('pause', false) end
+                    if operation ~= 'clipboard-url' and not closing and generation == sequence then mp.set_property_native('pause', false) end
                 end
             end
             index = index + 1
@@ -238,8 +244,10 @@ function M.new(mp, utils, feedback, read_include_images)
 
     local function payload_for(mode, operation, files, state, id)
         local existing = {}
-        for _, entry in ipairs(state.entries) do
-            if type(entry.filename) == 'string' then existing[#existing+1] = entry.filename end
+        if mode == 'append' then
+            for _, entry in ipairs(state.entries) do
+                if type(entry.filename) == 'string' then existing[#existing+1] = entry.filename end
+            end
         end
         return {schema=1, request_id=id, parent_pid=mp.get_property_number('pid', 0),
             operation=operation, mode=mode, paths=files or {}, working_directory=state.cwd,
@@ -346,7 +354,77 @@ function M.new(mp, utils, feedback, read_include_images)
         launch(payload_for(mode, operation, files, state, session .. '-' .. sequence), false, function(data)
             if not valid_entries(data.entries) then feedback.show('未能读取文件操作结果', 'error'); return end
             if not unchanged(state) then feedback.show('播放列表已变化，请重新选择文件', 'action'); return end
+            if operation == 'clipboard-url' and data.url_batch then
+                -- Import the explicit selection together, including after deduplication.
+                -- A remaining single EP or part must not expand into its whole catalog.
+                local existing = {}
+                for _, entry in ipairs(state.entries) do existing[entry.filename] = true end
+                local added = {}
+                for _, entry in ipairs(data.entries) do
+                    if not existing[entry.path] then
+                        entry.from_playlist = true
+                        added[#added+1] = entry
+                    end
+                end
+                if #added == 0 then feedback.show('这些网址已在播放列表中', 'action'); return end
+                mode = #state.entries == 0 and 'open' or 'append'
+                data.entries = added
+            elseif operation == 'clipboard' and (mode == 'append' or #data.entries > 1 or count(data.duplicates) > 0) then
+                -- A hand-picked URL must stay a playlist item even if the user
+                -- removes its neighbours before starting playback.
+                for _, entry in ipairs(data.entries) do
+                    if entry.kind == 'native' and entry.path:match('^[Hh][Tt][Tt][Pp][Ss]?://') then
+                        entry.from_playlist = true
+                    end
+                end
+            end
             commit(mode, operation, data, generation)
+        end)
+    end
+
+    local function expand_catalog(source, hook)
+        local content_id = source.content_id
+        if closing or pending or type(content_id) ~= 'string' then return end
+        local state = snapshot()
+        local anchor = state.entries[1]
+        if #state.entries ~= 1 or state.current ~= 0 or not anchor.id or anchor.id ~= source.id
+            or expanded_entry == anchor.id or mp.get_property('playlist/0/playlist-path') then return end
+        local module = ({youtube='youtube-catalog.lua', bilibili='bilibili-catalog.lua'})[source.provider]
+        if not module then return end
+        local catalog = dofile(mp.command_native({'expand-path', '~~/script-modules/' .. module}))
+        sequence = sequence + 1
+        local generation, job = sequence, {catalog_entry=anchor.id, hook=hook}
+        pending = job
+        local function populate(data)
+            local entries, current = catalog.queue_entries(source, data)
+            if not entries or #entries < 2 or not entries[current] or not unchanged(state) then return end
+            -- The original entry separates two contiguous M3U segments. Never
+            -- unload it: its input, file-local options and pause state stay live.
+            for _, entry in ipairs(entries) do
+                entry.from_playlist, entry.kind = true, 'media'
+            end
+            entries[current] = anchor
+            local segments = prepare_segments(entries, generation)
+            if not segments then return end
+            local later, earlier = segments[current+1], segments[1]
+            local err = later and load_list_segment(later, 'append', generation)
+            if not err and earlier and not closing and sequence == generation then
+                local list = mp.get_property_native('playlist', {})
+                if #list == 1 + #entries - current and list[1].id == anchor.id then
+                    err = load_list_segment(earlier, 'insert-at', generation, 0)
+                end
+            end
+            cleanup_segments(segments)
+            if err then feedback.show('目录未能完整加入播放列表，继续播放当前项', 'error')
+            else expanded_entry = anchor.id end
+        end
+        hook:defer()
+        job.handle = catalog.fetch(mp, utils, source.playlist_id or content_id, function(data)
+            if pending ~= job then return end
+            pending = nil
+            local ok = pcall(populate, data)
+            hook:cont()
+            if not ok then mp.msg.error('Could not expand the online playlist') end
         end)
     end
 
@@ -396,6 +474,7 @@ function M.new(mp, utils, feedback, read_include_images)
 
     return {
         request=request,
+        expand_catalog=expand_catalog,
         save=save,
         clear=function()
             if closing then return end

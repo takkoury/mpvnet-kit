@@ -18,7 +18,7 @@ local default_keys = {
     'd', 'Space', 'Left', 'Right', 'Shift+Left', 'Shift+Right', 'Ctrl+Left', 'Ctrl+Right', ',', '.',
     'Ctrl+r', 'Ctrl+[', 'Ctrl+]', 'Ctrl+BS', 's', 'Alt+s', 'PGUP', 'PGDWN', 'Alt+Left', 'Alt+Right',
     'Alt+BS', 'Ctrl+Shift+s', 'Ctrl+c', 'm', 'M', 'l', 'Ctrl+Shift+l', 'Home', 'End', 'Enter',
-    'Ctrl+t', 'Ctrl+0', 'Ctrl+i', 'Ctrl+m', 'Tab', 'Alt+o', '`', 'Ctrl+Shift+c', 'Ctrl+Shift+v', 'p',
+    'Ctrl+t', 'Ctrl+0', 'Ctrl+i', 'Ctrl+m', 'Tab', 'Alt+o', '`', 'Ctrl+Shift+c', 'Ctrl+v', 'Ctrl+Shift+v', 'p',
 }
 local approved_keys = {}
 for _, key in ipairs(default_keys) do approved_keys[key] = true end
@@ -189,8 +189,8 @@ local function start_window()
         local ok = mp.set_property('options/input-ipc-server', pipe)
         if not ok then open_failed('ipc'); return end
     end
-    local temp = os.getenv('TEMP') or os.getenv('TMP')
-    if not temp or temp == '' then open_failed('temp'); return end
+    local temp = paths.temp_directory()
+    if not temp then open_failed('temp'); return end
     payload_path = utils.join_path(temp, 'mpvnet-playlist-' .. token .. '.json')
     local file = io.open(payload_path, 'wb')
     if not file then open_failed('payload'); return end
@@ -263,6 +263,11 @@ mp.add_key_binding(nil, 'append-folder', function() input.request('append', 'fol
 mp.add_key_binding(nil, 'save-playlist', input.save)
 mp.add_key_binding(nil, 'open-clipboard', function() input.request('open', 'clipboard') end)
 mp.add_key_binding(nil, 'append-clipboard', function() input.request('append', 'clipboard') end)
+mp.register_script_message('open-clipboard-url', function() input.request('open', 'clipboard-url') end)
+mp.add_hook('on_preloaded', 50, function(hook)
+    local source = mp.get_property_native('user-data/mpvnet/web-queue-source')
+    if type(source) == 'table' then input.expand_catalog(source, hook) end
+end)
 mp.register_script_message('action', action)
 mp.register_script_message('key', key)
 mp.observe_property('user-data/mpvnet/shortcuts', 'native', function(_, state)

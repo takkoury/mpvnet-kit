@@ -20,6 +20,10 @@ python -B dev-tools/run-tests.py --profile core
 
 执行器先检查全部所选组的必要条件，再运行测试。缺少必要条件、失败或意外跳过都会返回非零；返回零只表示所选组通过。末尾摘要列出执行、失败、跳过数量及原因。新增测试类必须归入一组，发现遗漏或重复时入口会停止。
 
+### 网络播放回归
+
+分享链接、网页接续和断流重试见 [NetworkPlayback](test_network_playback.py) 与 [WebResume](test_web_resume.py)。前者也覆盖直播状态、过期回调及选轨再次重载时的断点。片单展开与队列身份见 [PlaylistInputController](test_playlist_input_controller.py)，在线选轨、回退和跨集沿用见 [OnlineTracks](test_online_tracks.py)。这些用例归入 `lua`，使用合成的站点返回值。剪贴板文案识别由 `helpers` 中的 [PlaylistInput](test_playlist_input.py) 使用实际 C# 处理。站点可用性、浏览器交接和可见提示需另行实播核对。
+
 ## 右键菜单扩展
 
 core 检查包含扩展构建输入、单文件宿主提取边界、仓外输出保护、菜单能力和受管 DLL 的源码摘要；这些检查只需 Python。修改 WPF 扩展时另运行：
@@ -40,7 +44,7 @@ python -B dev-tools/test-context-menu.py --assembly config/extensions/KitContext
 
 `PlaylistInputController`归入lua，执行完整文件输入模块，检查打开／追加、异步请求失效、取消、完整队列身份及不改变暂停状态。`PlaylistInput`归入helpers，需要已有本地.NET 10 SDK和.NET Framework 4.7.2引用，编译实际C#后用合成文件与注入输入源验证混排、路径去重、字幕、原生格式边界、stdout结果和父退出；不读写个人剪贴板、不打开桌面文件对话框。`PlaylistInputBuild`归入core，只用Python检查运行EXE摘要、输出隔离和构包拒绝过期资产；`PlaylistInputCompilation`归入helpers，实际运行构建工具与最终EXE。日常包构建不需要SDK。实际系统文件对话框的owner、焦点和键鼠体验由隔离试用另验。
 
-`InstallLauncher`归入helpers，只在全新仓外夹具调用实际`Install.cmd`，以缺失或合成PowerShell安装器检查中文输出、成功／失败退出码和暂停路径。覆盖437、936、65001代码页及中文／空格路径，核对返回后恢复原代码页；不调用真实安装器或显示窗口。
+`InstallLauncher` 归入 helpers，在全新仓外夹具调用实际 `Install.cmd`，以缺失或合成的 PowerShell 安装器检查中文输出、退出码和暂停路径。覆盖 437、936、65001 代码页及中文和空格路径，核对返回后恢复原代码页。网页启动用例用 .NET Framework 编译器编译实际适配器源码与[测试入口](fixtures/web_player_probe.cs)，模拟浏览器同时传入 `Path` 和 `PATH`，检查子进程收到的配置目录和完整网址。该用例不读写系统协议注册，不启动真实播放器。
 
 `FeedbackOSD`归入lua，覆盖短消息替换与旧计时器失效、导出／字幕状态并存与终止、原生外部消息不被清除或重发、用户OSD原值和外部修改所有权、控制台／选择器／OSD等级让出及退出清理。字幕与Capture原有回归另检查状态发布；真实核心与合成任务检查不等同编码／剪贴板或实际屏幕观感验收。
 
@@ -73,6 +77,7 @@ python -B dev-tools/test-context-menu.py --assembly config/extensions/KitContext
 ```powershell
 # 使用本机已有的 Lua 5.1 库，不由测试下载或安装。
 $env:MPVNET_TEST_LUA51 = 'C:/path/to/lua51.dll'
+$env:MPVNET_TEST_LIBMPV = 'C:/path/to/libmpv-2.dll'
 # 可以是已有仓外证据根；每轮自动建立新的唯一子目录。
 $env:MPVNET_TEST_PLAYLIST_ARTIFACTS = 'C:/Temp/mpvnet-kit-checks/playlist'
 python -B dev-tools/run-tests.py --profile lua --profile helpers
@@ -80,10 +85,11 @@ python -B dev-tools/run-tests.py --profile lua --profile helpers
 
 helpers 组还需 PATH 中的 Git 和 `powershell.exe`，与现有 helper 用例的实际调用一致。Lua 路径无效或库不兼容会在夹具创建前报错。
 
-只有以下四个既有用例允许在未配置条件时跳过，实际结果仍会列出：
+下表列出允许跳过的用例及其可选条件。运行结果会列出实际跳过的项目。
 
 | 可选条件 | 用例／作用 |
 | --- | --- |
+| `MPVNET_TEST_MEDIAINFO` | `MediaInfoDataTests.test_native_report_matches_default_mediainfo_inform` 使用已有的 MediaInfo.dll 对照原生报告 |
 | `MPVNET_NATIVE_INPUT_HELP` | `UserShortcuts.test_native_snapshot_matches_cached_upstream_getdefaults`；指定已有上游 `InputHelp.cs`，对照固定命令快照 |
 | `MPVNET_TEST_FFMPEG` | `CaptureOutputs.test_real_encoders_save_only_selected_file_and_remove_intermediate`、`test_commit_and_clipboard_failure_leave_existing_files_untouched`；指定已有 FFmpeg，执行短合成视频编码，使用 NoClipboard |
 | `MPVNET_TEST_PLAYLIST_WINDOWS=1` | `PlaylistWindow.test_owned_window_visible_edges`；短暂显示自有窗口，检查跟随和边缘位置 |
@@ -116,6 +122,8 @@ python -B dev-tools/run-tests.py --profile core --profile install
 `UserSettingsUpgrade`保留旧安装／还原命令的回归，另从旧包自己的安装记录出发，经候选包的`maintain.ps1`完成检查、更新、保存和还原。检查包内升级告知完整进入JSON及中文文本输出，缺少确认校验值或使用过期还原校验值时拒绝写入；实际调用已安装的保存helper，逐字核对个人JSON、未知字段、本机路径和其他未受管文件。还原恢复旧运行文件及原收据，同时保留更新后独立保存的偏好。运行中播放器枚举只在夹具进程内替换，不启动占位播放器。
 
 ## 窗口与完整发现
+
+在 Windows 上运行 `python -B tests/fixtures/portable_resolver.py <候选安装程序.exe> <已有的仓外输出目录>`，可从实际 EXE 解包，在新建的隔离子目录验证 yt-dlp 的离线补装、已有副本保留、组件修复和配置还原。该夹具使用独立 PATH，成功或失败均保留测试现场。
 
 `tests/fixtures/installer_window_cases.ps1` 是单独的原生窗口夹具，接收 `-SourceRoot`、`-PackageRoot` 和新的仓外 `-FixtureRoot`，需在 Windows PowerShell 的 STA 模式下显式运行。它模拟确认答案并触发真实控件事件，与物理键鼠、跨 DPI 和人工观感分别记录，不由默认测试组启动。
 
@@ -154,3 +162,5 @@ python -B dev-tools/run-tests.py --profile core --profile lua --profile helpers 
 ## 维护测试辅助
 
 `support/lua_source.py` 统一片段提取，分别保留字符串和类型化的配置注入；`lua_runtime.py` 只封装已有 Lua 库调用。`support/install_fixtures.py` 统一路径预检、PowerShell 定位、固定发行读取和子进程证据保存，不替各测试定义业务快照。开发工具通过 `support/dev_imports.py` 的单点路径配置普通导入，不执行 CLI 来获取函数。
+
+完整离线 EXE 的定向复测可运行 `python -B tests/fixtures/inno_install_flow.py <安装程序.exe> <全新仓外目录>`。该夹具在启动安装器前验证子进程使用独立用户目录，然后验证解包、首次安装、同版本补装 yt-dlp 和 Deno、保存选择及关闭。

@@ -185,11 +185,15 @@ function Run-FFmpeg([string[]]$arguments) {
     }
 }
 
-function Input-Arguments($source, [double]$seek, $payload) {
-    if (-not $source.path -or $source.index -isnot [ValueType] -or
-        [int]$source.index -lt 0 -or [double]$source.index -ne [int]$source.index) { throw 'track' }
+function Input-Arguments($source, [double]$seek, $payload, [string]$typeIndex) {
+    if (-not $source.path) { throw 'track' }
+    if ($source.index -is [string]) {
+        if ($source.index -cne $typeIndex) { throw 'track' }
+    } elseif ($source.index -isnot [ValueType] -or [int]$source.index -lt 0 -or
+        [double]$source.index -ne [int]$source.index) { throw 'track' }
     $arguments = @('-ss', $seek.ToString('0.#########', [Globalization.CultureInfo]::InvariantCulture))
     if ([string]$source.path -match '^https?://') {
+        if ($payload.http_proxy) { $arguments += @('-http_proxy', [string]$payload.http_proxy) }
         if ($payload.user_agent) { $arguments += @('-user_agent', [string]$payload.user_agent) }
         if ($payload.referrer) { $arguments += @('-referer', [string]$payload.referrer) }
         if ($payload.headers) {
@@ -331,17 +335,17 @@ try {
         if ([double]::IsNaN($start) -or [double]::IsInfinity($start) -or $start -lt 0 -or
             [double]::IsNaN($duration) -or [double]::IsInfinity($duration) -or $duration -le 0) { throw 'range' }
         Initialize-JobType
-        $arguments = @(Input-Arguments $payload.video $start $payload)
+        $arguments = @(Input-Arguments $payload.video $start $payload 'v:0')
         if ($payload.audio) {
             $audioSeek = [Math]::Max(0, $start - [double]$payload.audio_delay)
-            $arguments += @(Input-Arguments $payload.audio $audioSeek $payload)
+            $arguments += @(Input-Arguments $payload.audio $audioSeek $payload 'a:0')
         }
         $arguments += @('-t', $duration.ToString('0.#########', [Globalization.CultureInfo]::InvariantCulture),
-            '-map', ('0:' + [int]$payload.video.index), '-sn', '-dn',
+            '-map', ('0:' + $payload.video.index), '-sn', '-dn',
             '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-c:v', 'libx264', '-crf', '18',
             '-preset', 'fast', '-pix_fmt', 'yuv420p')
         if ($payload.audio) {
-            $arguments += @('-map', ('1:' + [int]$payload.audio.index), '-c:a', 'aac', '-b:a', '192k')
+            $arguments += @('-map', ('1:' + $payload.audio.index), '-c:a', 'aac', '-b:a', '192k')
             $initialDelay = [Math]::Max(0, [double]$payload.audio_delay - $start)
             if ($initialDelay -gt 0) {
                 $arguments += @('-af', ('adelay=' + [int][Math]::Round($initialDelay * 1000) + ':all=1'))
