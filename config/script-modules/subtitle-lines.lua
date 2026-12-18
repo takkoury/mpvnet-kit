@@ -1,6 +1,7 @@
 -- Read the active main subtitle source without writing subtitle text to disk.
 local mp = require('mp')
 local utils = require('mp.utils')
+local paths = dofile(mp.command_native({'expand-path', '~~/script-modules/mpvnet-paths.lua'}))
 local M = {}
 local max_bytes, max_lines, timeout = 8 * 1024 * 1024, 10000, 30
 local bitmap_codecs = {
@@ -124,12 +125,13 @@ function M.parse(stdout)
 end
 
 local function ffmpeg_path()
-    local ok, paths = pcall(dofile, mp.command_native({'expand-path', '~~/script-modules/mpvnet-paths.lua'}))
-    local path = ok and type(paths) == 'table' and paths.ffmpeg()
+    local path = paths.ffmpeg()
     return valid_path(path) and path or 'ffmpeg'
 end
 
 function M.run(source, done)
+    local proxy = paths.ffmpeg_proxy(source.input)
+    if proxy == false then done(nil, 'unsupported_proxy'); return end
     local pending, request, timer = true, nil, nil
     local function retire(abort)
         if not pending then return false end
@@ -153,13 +155,7 @@ function M.run(source, done)
     -- Capture one extra byte so a capped stream is never presented as complete.
     -- Keep FFmpeg's diagnostics private, as they can include source addresses.
     local args = {ffmpeg_path(), '-hide_banner', '-loglevel', 'error', '-nostdin'}
-    if source.input:sub(1, 8):lower():match('^https?://') then
-        -- Use the active item's HTTP route without forwarding credentials.
-        local proxy = mp.get_property_native('http-proxy', '')
-        if proxy:lower():match('^http://[^%s/@?#]+/?$') then
-            args[#args+1], args[#args+2] = '-http_proxy', proxy
-        end
-    end
+    if proxy then args[#args+1], args[#args+2] = '-http_proxy', proxy end
     for _, value in ipairs({'-i', source.input, '-map', source.map, '-f', 'lrc',
             '-map_metadata', '-1', '-fflags', '+bitexact', '-'}) do
         args[#args+1] = value

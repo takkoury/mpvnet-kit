@@ -3,6 +3,7 @@ from pathlib import Path
 import unittest
 
 from lua_runtime import load_lua51
+from support.lua_source import paths_loader
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / 'config/script-modules/subtitle-lines.lua'
@@ -20,7 +21,8 @@ class SubtitleLines(unittest.TestCase):
     def run_case(self, name):
         prelude, controller_and_cases = self.fixture.split('-- DATA MODULE IS INSERTED HERE\n', 1)
         setup, cases = controller_and_cases.split('-- CONTROLLER IS INSERTED HERE\n', 1)
-        self.lua.execute(prelude + '\nlocal Data=(function()\n' + self.data + '\nend)()\n' +
+        self.lua.execute('local load_paths = ' + paths_loader() + '\n' +
+                         prelude + '\nlocal Data=(function()\n' + self.data + '\nend)()\n' +
                          setup + '\n' + self.controller + '\n' + cases + '\n' + name + '()',
                          name='subtitle-lines/' + name)
 
@@ -29,6 +31,9 @@ class SubtitleLines(unittest.TestCase):
 
     def test_http_extraction_uses_only_the_current_items_plain_proxy(self):
         self.run_case('http_extraction_uses_only_the_current_items_plain_proxy')
+
+    def test_subtitle_proxy_matches_stream_override_and_refuses_unsafe_routes(self):
+        self.run_case('subtitle_proxy_matches_stream_override_and_refuses_unsafe_routes')
 
     def test_parse_keeps_text_and_time_paired_and_strips_markup(self):
         self.run_case('parse_keeps_text_and_time_paired_and_strips_markup')

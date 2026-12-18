@@ -129,16 +129,26 @@ python -B dev-tools/run-tests.py --profile core --profile lua
 
 构建使用本地保存的官方 mpv.net Windows x64 portable ZIP、yt-dlp、Deno、Python 嵌入式发行版、URL Scheme Handler、FFmpeg 及其对应源码。[附件记录](tools/portable-release.json) 固定每个文件的 SHA-256。默认从播放器 ZIP 所在目录取其余附件。可用 `--yt-dlp` 单独指定解析器，用 `--component-dir` 指定其他附件所在的目录。
 
-使用 [Inno Setup 6.7.4 官方发行](https://github.com/jrsoftware/issrc/releases/tag/is-6_7_4)中的 `innosetup-6.7.4.exe`。将官方文件的 SHA-256 与 [工具链记录](dev-tools/inno-toolchain.json) 比对，并按 [上游验证说明](https://jrsoftware.org/inno-setup/downloads/verify)校验签名或发行证明。若希望将编译器放在单独的仓外目录，可用上游安装程序的便携模式。
+### 默认安装器与维护入口（WPF）
+
+同一份离线 EXE 支持[独立标准安装](docs/standard-installation.md)、[已有播放器加装](docs/addon-installation.md)和[便携安装](docs/portable-installation.md)。新 EXE 默认使用 WPF。旧版配置可按[接续指南](docs/legacy-installation.md)核对后加装。ZIP 夹具及旧版收据维护命令沿用原流程。两种图形安装程序的参数和可管理范围不同。
+
+复用上方固定附件与源文件清单，使用本地 .NET 10 SDK 和 .NET Framework 4.7.2 引用程序集。使用全新的仓外位置，不需要 `--iscc`。
 
 ```powershell
-.\innosetup-6.7.4.exe /CURRENTUSER /LANG=English /PORTABLE=1 /NOICONS /TASKS="" /DIR="D:\BuildTools\Inno-6.7.4" /SILENT
-python -B dev-tools/build-portable-release.py --upstream D:/Inputs/mpv.net-v7.1.2.0-portable-x64.zip --iscc D:/BuildTools/Inno-6.7.4/ISCC.exe --destination D:/Builds/mpvnet-kit/package --output D:/Builds/mpvnet-kit/mpvnet-kit-0.7.1.exe
+python -B dev-tools/build-portable-release.py --upstream D:/Inputs/mpv.net-v7.1.2.0-portable-x64.zip --destination D:/Builds/standard/package --output D:/Builds/standard/mpvnet-kit-0.8.0.exe
 ```
 
-默认只预检，核对附件、宿主、核心、网页启动程序和简中资源。提供 `--iscc` 时一并核对工具链。追加 `--apply` 后才启动经过校验的编译器。构建在临时目录内生成完整的包树和一份确定性 ZIP，并把同一份 ZIP 及其 SHA-256 传给 [Inno Setup 脚本](src/inno-installer/setup.iss)。展开目录、EXE 和 SHA-256 校验文件写入全新的仓外位置。构建报告记录脚本、工具链、ZIP、EXE 和 manifest 的摘要，供发行核对。
+先核对预览，追加 `--apply` 才写入。构建报告记录输入、SDK、引用、维护程序、ZIP 和 EXE 摘要。程序编译文件逐项列在 [standard_package.py](dev-tools/standard_package.py)。标准版和便携版的播放入口均为原版 `mpvnet.exe`。旧启动器仅用于历史格式兼容。
 
-双击 EXE 打开图形向导。开发调试可以检查展开的包目录，或把 `--output` 指向 `.zip`，生成同样内容的 ZIP 夹具。生成 ZIP 不需要 Inno Setup。原始附件位于包内的 `upstream/`，FFmpeg 对应源码位于 `upstream/sources/`。简体中文消息来自上游标明兼容 Inno Setup 6.5.0+ 的 [官方译本](https://github.com/jrsoftware/issrc/blob/is-7_1_1/Files/Languages/ChineseSimplified.isl)，以 [工具链记录](dev-tools/inno-toolchain.json) 中的摘要校验。保留译者署名及 [Inno Setup 许可](licenses/inno-6.7.4/LICENSE.txt)。
+- `--extract <新目录>` 将内置离线包解到已有父目录下的全新本地目录，不进行安装。展开包内的旧维护脚本不读取新安装的归属清单。
+- `--manage` 和 `--uninstall` 打开当前用户的管理或卸载确认窗口。无人值守入口为 `--quiet status` 和 `--quiet <动作> --dir <标准安装根目录>`。后者支持 `install`、`modify`、`repair`、`update`、`rollback`、`recover`、`uninstall`。加 `--preview` 仅检查。未指定预览时先检查再执行，错误返回非零。GUI 子系统程序需要等待进程结束并重定向标准输出才能可靠取得 JSON。
+- `install` 可传 `--features`，省略时沿用首页推荐选项。调整组件时，`modify` 必须传完整的最终选择。可选项为 `ffmpeg,python,online,bilibili,youtube,video,audio,playlists,desktop,start`，单独用 `none` 表示不选可选功能。`modify` 和 `repair` 可用 `--source` 提供匹配的完整离线包。`uninstall` 默认保留个人数据，`--purge` 才清理可确认的个人数据。
+- 加装以 `--quiet status --player <mpvnet.exe 的绝对路径>` 查询。写入命令以 `--player <mpvnet.exe 的绝对路径>` 替代 `--dir`。加装的可选项为 `ffmpeg,python,online,bilibili,youtube,register`，最后一项同时控制 Windows 登记和离线缓存。禁止 `--purge`。执行前使用 `--preview` 核对目录、原件和警告，尤其注意多份播放器共享 Roaming 配置的情况。
+- 便携版使用 `--quiet status --portable <便携版根目录>`，其他动作也以 `--portable <便携版根目录>` 替代 `--dir`。可选项为 `ffmpeg,python,online,bilibili,youtube,desktop,start`。没有离线缓存，补充文件时传入匹配的完整安装包。已选网页组件的便携版移动后，可单独执行 `--quiet modify --portable <新目录> --rebind-web` 重新关联，不能同时更改其他选项。核对旧目录和副本的文件、协议与快捷方式，确认未误接管其他实例。
+- `rollback` 撤回上次已完成的套件更新。先用 `--preview` 核对，`NeedsSource` 为真时用 `--source` 提供上版原包。保留当前维护程序和组件选择。恢复未完成的事务仍使用 `recover`。
+- 首装或添加网页组件前用 `--preview` 检查 `WebSwitchFrom`。有值时必须核对来源播放器，明确切换才追加 `--switch-web`。已经装有网页组件时，单独运行 `--quiet modify --dir <标准版根目录> --switch-web`，不传 `--features`。其他安装方式换用 `--player` 或 `--portable`。移动便携版后用 `--rebind-web`，若需从别的安装切换再同时传 `--switch-web`。无法核实原程序及登记时拒绝切换。
+- 实际登记、默认应用和卸载验收只在专用隔离环境进行。命令行调用与真窗口要分别核验，并保留前后文件集合、登记、进程和缓存证据。对外发布前仍需按发行流程单独确认签名、版本和回归范围。
 
 FFmpeg 命令行程序由 [构建脚本](dev-tools/build-ffmpeg.sh) 从固定的 FFmpeg、x264、libwebp、dav1d 和 zlib 源码在 Linux 上交叉编译。将记录中的五个源码压缩包放在同一目录，准备 x86_64 MinGW-w64 GCC、NASM、Meson、Ninja、pkg-config 和 make 后，运行 `bash dev-tools/build-ffmpeg.sh <源码目录> <全新输出目录>`。脚本不下载依赖。将产出的 `ffmpeg.exe` 放到附件目录。更新脚本或附件后，应核对本地 H.264、HEVC、AV1 输入、MP4 和动图输出及字幕转 LRC，再同步版本、摘要及原文许可。
 
@@ -146,7 +156,48 @@ FFmpeg 命令行程序由 [构建脚本](dev-tools/build-ffmpeg.sh) 从固定的
 
 网页播放适配器的源码在 `src/web-player/WebPlayer.cs`。播放器版本或适配器源码改变时，用 `python -B dev-tools/web_player_build.py --output D:/Builds/web-player-check` 在全新目录重建，把输出的 `KitWebPlayer.exe` 复制到 `tools/`。完整包构建会同时校验源码与目标播放器的摘要。
 
-可选的桌面快捷方式和安装完成页使用图形启动器。修改 `src/player-launch/PlayerLaunch.cs` 或更新播放器版本后，运行 `python -B dev-tools/player_launch_build.py --output D:/Builds/player-launch-check`，在全新目录构建并将 `KitPlayerLaunch.exe` 复制到 `tools/`。完整包构建会核对启动器源码及目标播放器的摘要。
+旧 Inno 向导的桌面快捷方式和完成页仍使用[兼容启动器](src/player-launch/PlayerLaunch.cs)。修改 `src/player-launch/PlayerLaunch.cs` 或更新播放器版本后，运行 `python -B dev-tools/player_launch_build.py --output D:/Builds/player-launch-check`，在全新目录构建并将 `KitPlayerLaunch.exe` 复制到 `tools/`。完整包构建会核对启动器源码及目标播放器的摘要。
+
+### 构建可直接运行的便携 ZIP
+
+用本次构建的完整 EXE 创建全新、未启动的便携实例。只选 FFmpeg、Python 和网络视频解析，不创建本机入口。按示例替换工作目录和文件名，先预览，检查通过后再写入。请保留同次构建输出的 JSON 报告。
+
+```powershell
+$work = 'D:\Builds\kit-080'
+$exe = "$work\mpvnet-kit-0.8.0.exe"
+$seed = "$work\seed"
+$zip = "$work\mpvnet-kit-0.8.0-portable.zip"
+$playerZip = 'D:\Inputs\mpv.net-v7.1.2.0-portable-x64.zip'
+New-Item -Type Directory -Path $work -ErrorAction Stop
+python -B dev-tools/build-portable-release.py --upstream $playerZip --destination "$work\package" --output $exe --apply | Set-Content -Encoding utf8 "$work\build.json"
+if ($LASTEXITCODE) { throw 'EXE build failed' }
+$cmd = '--quiet install --portable "' + $seed + '" --features ffmpeg,python,online'
+foreach ($suffix in ' --preview','') {
+    $p = Start-Process $exe -ArgumentList ($cmd + $suffix) -WindowStyle Hidden -PassThru -Wait -RedirectStandardOutput "$work\plan.json"
+    if ($p.ExitCode -or (Get-Content "$work\plan.json" -Raw | ConvertFrom-Json).Warnings) { throw 'Check the portable plan' }
+}
+$inputs = @('--installer',$exe,'--build-report',"$work\build.json",'--portable',$seed,'--output',$zip)
+python -B dev-tools/build-portable-zip.py @inputs --dry-run
+if ($LASTEXITCODE) { throw 'ZIP check failed' }
+python -B dev-tools/build-portable-zip.py @inputs --apply
+```
+
+[ZIP 工具](dev-tools/build-portable-zip.py)只读取可信构建输入及上述实例，拒绝多余文件、链接和不匹配的组件、收据或摘要。将结果解压到另一个空目录，验证原生启动、移动、两份副本的独立维护、同版修复和旧版原位升级。用户只能用新版完整 EXE 更新已有目录。直接给 `build-portable-release.py` 传 `--output *.zip` 得到的是旧的安装测试夹具。
+
+### 兼容构建（Inno Setup）
+
+需要复现旧向导时明确指定 `--backend inno`。旧向导及展开目录内的 PowerShell 工具只能维护旧版记录，详见[旧向导说明](docs/inno-installation.md)。
+
+使用 [Inno Setup 6.7.4 官方发行](https://github.com/jrsoftware/issrc/releases/tag/is-6_7_4)中的 `innosetup-6.7.4.exe`。将官方文件的 SHA-256 与 [工具链记录](dev-tools/inno-toolchain.json) 比对，并按 [上游验证说明](https://jrsoftware.org/inno-setup/downloads/verify)校验签名或发行证明。若希望将编译器放在单独的仓外目录，可用上游安装程序的便携模式。
+
+```powershell
+.\innosetup-6.7.4.exe /CURRENTUSER /LANG=English /PORTABLE=1 /NOICONS /TASKS="" /DIR="D:\BuildTools\Inno-6.7.4" /SILENT
+python -B dev-tools/build-portable-release.py --upstream D:/Inputs/mpv.net-v7.1.2.0-portable-x64.zip --backend inno --iscc D:/BuildTools/Inno-6.7.4/ISCC.exe --destination D:/Builds/mpvnet-kit/package --output D:/Builds/mpvnet-kit/mpvnet-kit-0.8.0.exe
+```
+
+默认只预检，核对附件、宿主、核心、网页启动程序和简中资源。提供 `--iscc` 时一并核对工具链。追加 `--apply` 后才启动经过校验的编译器。构建在临时目录内生成完整的包树和一份确定性 ZIP，并把同一份 ZIP 及其 SHA-256 传给 [Inno Setup 脚本](src/inno-installer/setup.iss)。展开目录、EXE 和 SHA-256 校验文件写入全新的仓外位置。构建报告记录脚本、工具链、ZIP、EXE 和 manifest 的摘要，供发行核对。
+
+双击 EXE 打开图形向导。开发调试可以检查展开的包目录，或把 `--output` 指向 `.zip`，生成同样内容的 ZIP 夹具。生成 ZIP 不需要 Inno Setup。原始附件位于包内的 `upstream/`，FFmpeg 对应源码位于 `upstream/sources/`。简体中文消息来自上游标明兼容 Inno Setup 6.5.0+ 的 [官方译本](https://github.com/jrsoftware/issrc/blob/is-7_1_1/Files/Languages/ChineseSimplified.isl)，以 [工具链记录](dev-tools/inno-toolchain.json) 中的摘要校验。保留译者署名及 [Inno Setup 许可](licenses/inno-6.7.4/LICENSE.txt)。
 
 ### 配置包测试夹具
 

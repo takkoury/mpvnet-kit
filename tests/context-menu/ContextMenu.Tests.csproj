@@ -3,7 +3,18 @@
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0-windows7.0</TargetFramework>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <InformationalVersion>7.1.2.0+96afc62165b5a1df186fc79c58813f37061ace9a</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <MenuSourceDirectory Condition="'$(MenuSourceDirectory)' == ''">../../src/context-menu</MenuSourceDirectory>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms;System.Drawing" />
+    <!-- Exercise the extension against a test host, separate from the DLL loaded by Program. -->
+    <Compile Include="$(MenuSourceDirectory)/ContextMenuExtension.cs" Link="ContextMenuExtension.cs" />
+    <Compile Include="$(MenuSourceDirectory)/MenuPresentation.cs" Link="MenuPresentation.cs" />
+    <Page Include="$(MenuSourceDirectory)/MenuStyles.xaml" Link="MenuStyles.xaml" />
+  </ItemGroup>
 </Project>

@@ -76,7 +76,11 @@ let socket;
 try {
     const port = await until(async () => {
         try { return (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split(/\r?\n/)[0]; }
-        catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+        catch (error) {
+            // On Windows the new file can still be locked by Chromium's writer.
+            if (error.code === 'ENOENT' || error.code === 'EBUSY') return null;
+            throw error;
+        }
     }, 'Chromium debugging port');
     const endpoint = 'http://127.0.0.1:' + port;
     const targets = await (await fetch(endpoint + '/json/list')).json();
@@ -147,6 +151,13 @@ try {
             '.filter(el => getComputedStyle(el).display !== "none").map(el => el.dataset.site)');
     }
 
+    async function checkSites(expected) {
+        assert.deepEqual(await sites(), expected);
+        const intro = await evaluate('document.querySelector("header p").innerText');
+        assert.equal(intro.includes('B 站'), expected.includes('bilibili'));
+        assert.equal(intro.includes('YouTube'), expected.includes('youtube'));
+    }
+
     await command('Page.enable');
     await command('Runtime.enable');
     await command('Network.enable');
@@ -156,6 +167,11 @@ try {
 
     await open(generated[1]);
     await shown('extension');
+    // The shipped MPVNET preset uses the purple MPV icon, not its legacy blue icon.
+    const source = await readFile(join(dirname(generated[1]), 'external-player.user.js'), 'utf8');
+    const purpleIcon = /name: 'MPV',\s*system: 'windows',\s*icon: '([^']+)'/.exec(source)[1];
+    assert.equal(await evaluate('document.querySelector("#try image").getAttribute("href")'), purpleIcon);
+    assert(await evaluate('document.querySelector("#try image").getBoundingClientRect().width > 0'));
     const stores = await evaluate('[...document.querySelectorAll("#extension a[target=_blank]")].map(a => a.href)');
     assert.deepEqual(stores, [
         'https://microsoftedge.microsoft.com/addons/detail/tampermonkey/iikmkjmpaadaobahmlepeloendndfphd',
@@ -197,18 +213,19 @@ try {
         'configurable:true, value:async () => {throw new DOMException("Denied", "NotAllowedError");}})');
     await click('#copy-path');
     assert.equal(await evaluate('document.getElementById("script-path").value'), expectedFolder);
+    assert.equal(await evaluate('document.querySelector("nav a[aria-current]").hash'), '#import');
     assert(await evaluate('(() => { const field=document.getElementById("script-path"); ' +
         'return document.activeElement === field && field.selectionStart === 0 && field.selectionEnd === field.value.length; })()'));
     await capture('03-clipboard-fallback');
     await click('nav a[href="#try"]');
     await shown('try', true);
-    assert.deepEqual(await sites(), ['bilibili']);
+    await checkSites(['bilibili']);
     await capture('04-bilibili');
     await evaluate('history.back()');
     await shown('import');
     await open(generated[2], '#try');
     await shown('try');
-    assert.deepEqual(await sites(), ['youtube']);
+    await checkSites(['youtube']);
     await open(generated[0], '#import');
     await shown('import');
     assert.equal(await evaluate('document.querySelector("#import details").open'), false);
@@ -217,7 +234,7 @@ try {
     await capture('03-original-player');
     await click('#import details a[href="#try"]');
     await shown('try', true);
-    assert.deepEqual(await sites(), ['bilibili', 'youtube']);
+    await checkSites(['bilibili', 'youtube']);
     const homepages = await evaluate('[...document.querySelectorAll("[data-site] a")].map(a => a.href)');
     assert.deepEqual(homepages, ['https://www.bilibili.com/', 'https://www.youtube.com/']);
     await capture('04-both');

@@ -230,6 +230,7 @@ internal static class Program
             evidence["restoreOriginalRootStyleBinding"] =
                 ReferenceEquals(BindingOperations.GetBindingBase(boundMenu, FrameworkElement.StyleProperty), binding) &&
                 ReferenceEquals(boundMenu.Style, globalMenu);
+            MenuLifetime.Check(evidence);
             evidence["noVisibleWindowOrPopup"] = app.Windows.Count == 0 && !menu.IsOpen && !category.IsSubmenuOpen
                 && PresentationSource.FromVisual(menu) is null;
             evidence["noHostAssembliesLoaded"] = !AppDomain.CurrentDomain.GetAssemblies()

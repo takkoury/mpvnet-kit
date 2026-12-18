@@ -193,7 +193,7 @@ function Input-Arguments($source, [double]$seek, $payload, [string]$typeIndex) {
         [double]$source.index -ne [int]$source.index) { throw 'track' }
     $arguments = @('-ss', $seek.ToString('0.#########', [Globalization.CultureInfo]::InvariantCulture))
     if ([string]$source.path -match '^https?://') {
-        if ($payload.http_proxy) { $arguments += @('-http_proxy', [string]$payload.http_proxy) }
+        if ($null -ne $payload.http_proxy) { $arguments += @('-http_proxy', [string]$payload.http_proxy) }
         if ($payload.user_agent) { $arguments += @('-user_agent', [string]$payload.user_agent) }
         if ($payload.referrer) { $arguments += @('-referer', [string]$payload.referrer) }
         if ($payload.headers) {

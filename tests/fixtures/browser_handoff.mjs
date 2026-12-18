@@ -13,10 +13,8 @@ const [executable, output] = process.argv.slice(2);
 assert(executable && output, 'Supply the browser executable and a new evidence directory.');
 const destination = resolve(output);
 const script = await readFile(new URL('../../config/browser/external-player.user.js', import.meta.url), 'utf8');
-const guide = await readFile(new URL('../../config/browser/guide.html', import.meta.url), 'utf8');
-const purpleIcon = /\.float-mark\s*\{[^}]*url\("(data:image\/png;base64,[^"]+)"/.exec(guide)[1];
+const purpleIcon = /name: 'MPV',\s*system: 'windows',\s*icon: '([^']+)'/.exec(script)[1];
 const oldIcon = /name: 'MPVNET',\s*system: 'windows',\s*icon: '([^']+)'/.exec(script)[1];
-assert.equal(purpleIcon, /name: 'MPV',\s*system: 'windows',\s*icon: '([^']+)'/.exec(script)[1]);
 assert.notEqual(purpleIcon, oldIcon);
 const cases = [
     {

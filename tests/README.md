@@ -20,6 +20,22 @@ python -B dev-tools/run-tests.py --profile core
 
 执行器先检查全部所选组的必要条件，再运行测试。缺少必要条件、失败或意外跳过都会返回非零；返回零只表示所选组通过。末尾摘要列出执行、失败、跳过数量及原因。新增测试类必须归入一组，发现遗漏或重复时入口会停止。
 
+### 标准安装、加装与便携安装
+
+[构建测试](test_standard_package.py)归入 `core`，用合成附件核对构建输入白名单、嵌入顺序、独立 ZIP、摘要和失败时不发布半成品。[Windows 外壳测试](test_standard_shell.py)与[安装生命周期测试](test_standard_lifecycle.py)归入 `helpers`。可使用有本地 .NET 10 SDK、Framework 4.7.2 引用程序集及 Windows PowerShell 的 Windows 开发机单独执行。
+
+```powershell
+python -B -m unittest discover -s tests -p 'test_standard_*.py' -v
+```
+
+外壳测试不登记应用。生命周期测试编译实际核心，使用全新的仓外临时目录、合成 ZIP 和进程内的模拟登记。它覆盖两次中断恢复、外部改动、移除和重装、缓存缺失、清理白名单及命令行预览。测试替身不在正式构建输入中。另按[开发说明](../CONTRIBUTING.md)使用隔离的 Windows 标准账户检查真实应用登记、实际双击、网页选择、修复、升级和卸载后的残留。
+
+[加装场景](fixtures/addon_lifecycle.cs)复用相同引擎与模拟环境。检查两次更新后恢复首次原件、组件移除后再接管、单文件修复、登记与缓存开关、配置占用、旧版操作标记、过期窗口及中断恢复。所有路径均位于测试目录，用户的 Roaming、环境配置及登记由测试替身代替。
+
+[便携版场景](fixtures/portable_lifecycle.cs)检查按所在目录管理、搬动和复制、原路径复用、无缓存修复与移除、跨实例占用、网页关联与快捷方式的归属，以及中断后的恢复。换盘用例用两个独立安装轮流使用同一目录模拟相同盘符。外壳测试另核验启动器从自身位置定位播放器和配置。实际移动介质、换电脑和 Windows 登记仍需在相应环境中验收。
+
+[旧版接续](fixtures/legacy_lifecycle.cs)从 0.7.0 和 M5 对应提交生成真实配置。浅克隆可用 `MPVNET_LEGACY_RELEASE_REPO` 指向包含历史的本地仓库，历史缺失时报告跳过。[撤回更新](fixtures/undo_update.cs)检查版本差异备份、原件、缺失组件补件和恢复边界。[网页切换](fixtures/web_switch.cs)检查不同安装的指向、取消预览、来源变化和中断恢复。每个生命周期测试使用独立的 Windows 互斥量，真实协议、系统设置及界面操作另在隔离机验收。
+
 ### 网络播放回归
 
 分享链接、网页接续和断流重试见 [NetworkPlayback](test_network_playback.py) 与 [WebResume](test_web_resume.py)。前者也覆盖直播状态、过期回调及选轨再次重载时的断点。片单展开与队列身份见 [PlaylistInputController](test_playlist_input_controller.py)，在线选轨、回退和跨集沿用见 [OnlineTracks](test_online_tracks.py)。这些用例归入 `lua`，使用合成的站点返回值。剪贴板文案识别由 `helpers` 中的 [PlaylistInput](test_playlist_input.py) 使用实际 C# 处理。站点可用性、浏览器交接和可见提示需另行实播核对。

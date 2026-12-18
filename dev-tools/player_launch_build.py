@@ -39,7 +39,8 @@ if __name__ == '__main__':
     dotnet, compiler, _ = managed_build.compiler()
     data = managed_build.compile_assembly(
         output, dotnet, compiler, files,
-        managed_build.reference_snapshot('v4.7.2', ('mscorlib.dll', 'System.dll', 'System.Windows.Forms.dll')),
+        managed_build.reference_snapshot('v4.7.2', (
+            'mscorlib.dll', 'System.dll', 'System.Windows.Forms.dll', 'System.Web.Extensions.dll')),
         managed_build.source_digest(files), assembly=ASSET, framework_version='v4.7.2',
         metadata_key=KEY, label='player launcher', platform='x64',
     )

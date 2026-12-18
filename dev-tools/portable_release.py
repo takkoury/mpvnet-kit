@@ -14,6 +14,7 @@ from package_lib import (
 )
 
 
+DEFAULT_BACKEND = 'wpf'
 DESCRIPTOR = 'tools/portable-release.json'
 INNO_SCRIPT = 'src/inno-installer/setup.iss'
 INNO_SOURCES = (INNO_SCRIPT, 'src/inno-installer/bridge.iss', 'src/inno-installer/wizard.iss')
@@ -67,16 +68,23 @@ def _write_tree(root, contents):
             handle.write(data)
 
 
-def _compile_installer(staging, inputs, version, contents, output_name):
-    compile_dir = staging / 'compile'
-    _write_tree(compile_dir, inputs)
-    package = staging / 'package'
-    _write_tree(package, contents)
+def _compile_installer(staging, inputs, version, contents, output_name, *, backend):
     payload = staging / 'payload.zip'
     with payload.open('x+b') as handle:
         write_package_zip(handle, contents)
         handle.seek(0)
         payload_hash = _stream_digest(handle)
+    if backend == 'wpf':
+        from standard_package import compile_installer
+        exe, details = compile_installer(staging, inputs, version, contents, payload, payload_hash)
+        with exe.open('rb') as handle:
+            details['exe_sha256'] = _stream_digest(handle)
+        return exe, details
+
+    compile_dir = staging / 'compile'
+    _write_tree(compile_dir, inputs)
+    package = staging / 'package'
+    _write_tree(package, contents)
     output_dir = staging / 'exe'
     output_dir.mkdir()
     definitions = {
@@ -197,7 +205,7 @@ def _check_new_path(path, source):
 
 
 def build_portable_release(source, upstream, destination, output, *, resolver=None, component_dir=None,
-                           iscc=None, apply=False):
+                           iscc=None, backend=DEFAULT_BACKEND, apply=False):
     """Build a single Windows installer or an unpackaged ZIP for internal trials."""
     source, upstream = _clean_root(source), _clean_root(upstream)
     destination, output = _clean_root(destination), _clean_root(output)
@@ -205,6 +213,8 @@ def build_portable_release(source, upstream, destination, output, *, resolver=No
     if source in upstream.parents or not upstream.is_file():
         raise ValueError('upstream ZIP must be a regular file outside the source checkout')
     executable = output.suffix.lower() == '.exe'
+    if backend not in ('inno', 'wpf'):
+        raise ValueError('unknown installer backend')
     if not executable and output.suffix.lower() != '.zip':
         raise ValueError('output must end in .exe (installer) or .zip (fixture)')
     for path in (destination, output, sidecar):
@@ -228,11 +238,19 @@ def build_portable_release(source, upstream, destination, output, *, resolver=No
     if executable:
         if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version) or any(int(p) > 65534 for p in version.split('.')):
             raise ValueError('the installer needs a three-part numeric Windows file version')
-        installer_inputs, installer_details = _inno_inputs(source, iscc)
-        if apply and iscc is None:
-            raise ValueError('building an EXE requires --iscc with the pinned ISCC.exe')
+        if backend == 'wpf':
+            if iscc is not None:
+                raise ValueError('--iscc requires --backend inno for the legacy installer')
+            from standard_package import installer_inputs as wpf_inputs
+            installer_inputs, installer_details = wpf_inputs(source)
+        else:
+            installer_inputs, installer_details = _inno_inputs(source, iscc)
+            if apply and iscc is None:
+                raise ValueError('building an EXE requires --iscc with the pinned ISCC.exe')
     upstream_data = upstream.read_bytes()
     description = json.loads(contents[DESCRIPTOR])
+    if executable and backend == 'wpf' and 'components' not in description:
+        raise ValueError('the WPF installer requires all pinned offline components')
     entry = _verify_upstream(description, upstream_data)
     spec = description['resolver']
     official_url = f"https://github.com/yt-dlp/yt-dlp/releases/download/{spec['version']}/yt-dlp.exe"
@@ -286,7 +304,8 @@ def build_portable_release(source, upstream, destination, output, *, resolver=No
         # Materialize the checked payload in an isolated directory. A compiler failure
         # leaves the requested package tree, EXE and checksum absent.
         with tempfile.TemporaryDirectory(prefix='mpvnet-compile-', dir=output.parent) as work:
-            exe, details = _compile_installer(Path(work), installer_inputs, version, contents, output.stem)
+            exe, details = _compile_installer(Path(work), installer_inputs, version, contents, output.stem,
+                                              backend=backend)
             _write_tree(destination, contents)
             # The same parent volume supports exclusive publication using Windows rename.
             exe.rename(output)

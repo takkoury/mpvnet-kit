@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Load the production menu DLL in an isolated STA WPF process without opening any window."""
+"""Check the production menu DLL and exercise its source against a hidden test host."""
 
 import argparse
 import os
@@ -35,7 +35,7 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     project = output / 'harness'
     project.mkdir()
-    for name in ('ContextMenu.Tests.csproj', 'Program.cs'):
+    for name in ('ContextMenu.Tests.csproj', 'Program.cs', 'MenuLifetime.cs'):
         shutil.copyfile(TESTS / name, project / name)
     (output / 'global.json').write_text(
         '{"sdk":{"version":"10.0.100","rollForward":"latestFeature","allowPrerelease":false}}\n',
@@ -56,6 +56,7 @@ def main():
     build = subprocess.run([
         dotnet, 'build', 'ContextMenu.Tests.csproj', '--configuration', 'Release',
         '--output', str(bin_dir), '--disable-build-servers',
+        f'-p:MenuSourceDirectory={ROOT / "src" / "context-menu"}',
         f'-p:RestoreConfigFile={nuget}', '-p:NuGetAudit=false',
         '-p:ImportDirectoryBuildProps=false', '-p:ImportDirectoryBuildTargets=false',
         '-p:ImportDirectoryPackagesProps=false',

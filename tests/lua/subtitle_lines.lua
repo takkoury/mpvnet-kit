@@ -53,6 +53,7 @@ local mp = {
 }
 package.loaded.mp = mp
 package.loaded['mp.utils'] = {file_info=function(path) return files[path] end}
+package.loaded['mp.options'] = {read_options=function() end}
 
 local renderer = {
     open=function(options) assert(not opened); request=options; opened=true; return true end,
@@ -69,7 +70,9 @@ local renderer = {
 -- The module uses global dofile; the controller below sees this same seam.
 function dofile(path)
     eq(path, 'expanded/~~/script-modules/mpvnet-paths.lua')
-    return {ffmpeg=function() return configured_ffmpeg end}
+    local paths = load_paths()
+    paths.ffmpeg = function() return configured_ffmpeg end
+    return paths
 end
 local open_paths = dofile
 
@@ -163,7 +166,35 @@ function http_extraction_uses_only_the_current_items_plain_proxy()
     check_extraction(4, 'ffmpeg', properties.path, '0:5')
     properties['http-proxy'] = 'http://user:secret@proxy.invalid'
     set_track(external, 'track-list')
-    check_extraction(5, 'ffmpeg', 'http://media.invalid/s.ass', '0:s:0')
+    eq(#commands, 4)
+    eq(request.state.empty_hint, '仅支持无需身份验证的 HTTP 代理。')
+end
+
+function subtitle_proxy_matches_stream_override_and_refuses_unsafe_routes()
+    fixture()
+    properties.path = 'https://media.invalid/movie.mp4'
+    local proxy = 'http://127.0.0.1:8181'
+    local stream = {http_proxy=proxy}
+    properties['stream-lavf-o'] = stream
+    open_lines()
+    eq(commands[1].spec.args[6], '-http_proxy')
+    eq(commands[1].spec.args[7], proxy)
+    properties['http-proxy'] = 'http://other.invalid:80'
+    stream.http_proxy = ''
+    external['external-filename'] = 'edl://!no_clip;https://media.invalid/subtitle.ass'
+    set_track(external, 'track-list')
+    eq(commands[2].spec.args[6], '-http_proxy')
+    eq(commands[2].spec.args[7], '')
+    stream.http_proxy = 'http://user:secret@proxy.invalid'
+    set_track(main, 'track-list')
+    eq(#commands, 2);eq(request.state.can_retry, true)
+    eq(request.state.empty_hint, '仅支持无需身份验证的 HTTP 代理。')
+    stream.http_proxy = 'socks5://proxy.invalid'
+    set_track(external, 'track-list')
+    eq(#commands, 2)
+    properties.path = media_path
+    set_track(main, 'track-list')
+    check_extraction(3, 'ffmpeg', media_path, '0:5')
 end
 
 function parse_keeps_text_and_time_paired_and_strips_markup()

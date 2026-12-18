@@ -212,16 +212,34 @@ public sealed class UpdateChecker
     }
     public string ReadInstalledVersion()
     {
+        string ignored;
+        return ReadInstalledVersion(out ignored);
+    }
+    string ReadInstalledVersion(out string portableId)
+    {
+        portableId = null;
         try {
             var receipt = UpdateData.Read(Path.Combine(config, ".mpvnet-kit-install.json"), 1048576);
             string version = UpdateData.Text(receipt, "packageVersion");
             if (!UpdateData.Schema(receipt) || UpdateData.Text(receipt, "owner") != "mpvnet-kit" ||
-                UpdateData.Text(receipt, "kind") != "receipt" || !String.Equals(config,
-                UpdateData.Absolute(UpdateData.Text(receipt, "target")), StringComparison.OrdinalIgnoreCase) ||
+                UpdateData.Text(receipt, "kind") != "receipt" || !MatchesTarget(receipt) ||
                 (KitVersion.Stable(version) == null && !KitVersion.Development(version))) return "";
+            if (receipt.ContainsKey("portableInstance")) portableId = UpdateData.Text(receipt, "portableInstance");
             return version;
-        } catch (IOException) { } catch (UnauthorizedAccessException) { } catch (ArgumentException) { } catch (InvalidDataException) { } catch (NotSupportedException) { }
+        } catch (IOException) { } catch (UnauthorizedAccessException) { } catch (ArgumentException) { } catch (InvalidDataException) { } catch (NotSupportedException) { } catch (InvalidOperationException) { }
         return "";
+    }
+    bool MatchesTarget(Dictionary<string, object> receipt)
+    {
+        string target = UpdateData.Text(receipt, "target");
+        if (!receipt.ContainsKey("portableInstance"))
+            return String.Equals(config, UpdateData.Absolute(target), StringComparison.OrdinalIgnoreCase);
+
+        // "." denotes this copy's configuration, never the helper's working directory.
+        return target == "." && receipt.Count == 7 &&
+            config.EndsWith(@"\portable_config", StringComparison.OrdinalIgnoreCase) &&
+            Regex.IsMatch(UpdateData.Text(receipt, "portableInstance"), @"\A(?!0{32})[0-9a-f]{32}\z") &&
+            Regex.IsMatch(UpdateData.Text(receipt, "packageManifestSha256"), @"\A[0-9a-f]{64}\z");
     }
     public bool AutoEnabled()
     {
@@ -254,7 +272,26 @@ public sealed class UpdateChecker
             UpdateData.Text(data, "html_url") != ReleaseUrl(version)) throw new InvalidDataException("官方发行信息无效。");
         return version;
     }
-    UpdateState ReadState()
+    bool MatchesStateTarget(Dictionary<string, object> data, string portableId)
+    {
+        string target = UpdateData.Text(data, "target");
+        if (portableId == null)
+            return !data.ContainsKey("portableInstance") &&
+                String.Equals(target, config, StringComparison.OrdinalIgnoreCase);
+        if (data.ContainsKey("portableInstance"))
+            return target == "." && UpdateData.Text(data, "portableInstance") == portableId;
+
+        // The first portable builds saved an absolute target without an ID.
+        // Accept only their directory layout, never resolve or open the old drive.
+        if (!Regex.IsMatch(target, @"\A[A-Za-z]:\\") ||
+            !target.EndsWith(@"\player\portable_config", StringComparison.OrdinalIgnoreCase)) return false;
+        foreach (string part in target.Substring(3).Split('\\'))
+            if (part.Length == 0 || part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                part.EndsWith(".", StringComparison.Ordinal) || part.EndsWith(" ", StringComparison.Ordinal))
+                return false;
+        return true;
+    }
+    UpdateState ReadState(string portableId)
     {
         if (!File.Exists(statePath)) {
             if (Directory.Exists(statePath)) throw new InvalidDataException("更新状态无效。");
@@ -263,7 +300,7 @@ public sealed class UpdateChecker
         var data = UpdateData.Read(statePath, 65536); object attempted, notified;
         var state = new UpdateState { LatestVersion = UpdateData.Text(data, "latest_version"), Outcome = UpdateData.Text(data, "outcome") };
         if (!UpdateData.Schema(data) || UpdateData.Text(data, "owner") != "mpvnet-kit" ||
-            UpdateData.Text(data, "kind") != "update-state" || !String.Equals(UpdateData.Text(data, "target"), config, StringComparison.OrdinalIgnoreCase) ||
+            UpdateData.Text(data, "kind") != "update-state" || !MatchesStateTarget(data, portableId) ||
             !data.TryGetValue("attempted_utc_ticks", out attempted) || !(attempted is string) ||
             !Int64.TryParse((string)attempted, NumberStyles.None, CultureInfo.InvariantCulture, out state.AttemptedUtc) ||
             state.AttemptedUtc < 0 || state.AttemptedUtc > DateTime.MaxValue.Ticks ||
@@ -278,13 +315,14 @@ public sealed class UpdateChecker
         }
         return state;
     }
-    void SaveState(UpdateState state)
+    void SaveState(UpdateState state, string portableId)
     {
         UpdateData.NoLinks(statePath);
         var versions = new List<string>(state.Notified); versions.Sort(StringComparer.Ordinal);
         var data = new Dictionary<string, object> { { "schema", 1 }, { "owner", "mpvnet-kit" }, { "kind", "update-state" },
-            { "target", config }, { "attempted_utc_ticks", state.AttemptedUtc.ToString(CultureInfo.InvariantCulture) },
+            { "target", portableId == null ? config : "." }, { "attempted_utc_ticks", state.AttemptedUtc.ToString(CultureInfo.InvariantCulture) },
             { "outcome", state.Outcome }, { "latest_version", state.LatestVersion }, { "notified_versions", versions } };
+        if (portableId != null) data["portableInstance"] = portableId;
         byte[] bytes = UpdateData.Utf8.GetBytes(UpdateData.Json().Serialize(data));
         if (bytes.Length > 65536) throw new InvalidDataException("更新状态过大。");
         string temporary = statePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -299,9 +337,9 @@ public sealed class UpdateChecker
     static bool Take(Mutex mutex, int milliseconds)
     { try { return mutex.WaitOne(milliseconds); } catch (AbandonedMutexException) { return true; } }
 
-    UpdateState TryReadState()
+    UpdateState TryReadState(string portableId)
     {
-        try { return ReadState(); }
+        try { return ReadState(portableId); }
         catch (Exception error) when (error is IOException || error is UnauthorizedAccessException ||
             error is ArgumentException || error is InvalidDataException) { return null; }
     }
@@ -322,7 +360,8 @@ public sealed class UpdateChecker
 
     public UpdateResult Check(Func<bool> manualRequested, CancellationToken cancellation)
     {
-        CurrentVersion = ReadInstalledVersion();
+        string portableId;
+        CurrentVersion = ReadInstalledVersion(out portableId);
         if (CurrentVersion.Length == 0) return new UpdateResult { Status = "uninstalled" };
         var installed = KitVersion.Stable(CurrentVersion);
         if (installed == null) return new UpdateResult { Status = "development", CurrentVersion = CurrentVersion };
@@ -335,13 +374,13 @@ public sealed class UpdateChecker
             try {
                 // The state is replaced atomically. Compare with the state seen
                 // before waiting: holding the gate alone does not imply a fetch.
-                var waitingState = gateOwned ? null : TryReadState();
+                var waitingState = gateOwned ? null : TryReadState(portableId);
                 while (!gateOwned) { cancellation.ThrowIfCancellationRequested(); gateOwned = Take(checkGate, 100); }
                 while (!owned) { cancellation.ThrowIfCancellationRequested(); owned = Take(mutex, 100); }
                 cancellation.ThrowIfCancellationRequested();
                 if (!manualRequested() && !AutoEnabled())
                     return AutomaticOnly(new UpdateResult { Status = "disabled", CurrentVersion = CurrentVersion });
-                var state = TryReadState();
+                var state = TryReadState(portableId);
                 if (state == null) {
                     if (!manualRequested()) return AutomaticOnly(UpdateResult.Failure(CurrentVersion, "更新状态无法读取。"));
                     state = new UpdateState();
@@ -353,14 +392,14 @@ public sealed class UpdateChecker
                 long elapsed = now - state.AttemptedUtc;
                 bool recent = state.AttemptedUtc > 0 && elapsed >= 0 && elapsed < TimeSpan.TicksPerDay;
                 if (!manualRequested() && recent) return AutomaticOnly(Result(state, installed));
-                state.AttemptedUtc = now; state.Outcome = "pending"; state.LatestVersion = ""; SaveState(state);
+                state.AttemptedUtc = now; state.Outcome = "pending"; state.LatestVersion = ""; SaveState(state, portableId);
                 try {
                     state.LatestVersion = ParseRelease(transport.Fetch(cancellation)); state.Outcome = "success";
                 } catch (OperationCanceledException) { throw; }
                 catch (Exception error) when (error is IOException || error is WebException || error is ArgumentException || error is InvalidOperationException || error is InvalidDataException) {
                     state.LatestVersion = ""; state.Outcome = "failed";
                 }
-                cancellation.ThrowIfCancellationRequested(); SaveState(state); return Result(state, installed);
+                cancellation.ThrowIfCancellationRequested(); SaveState(state, portableId); return Result(state, installed);
             } finally { if (owned) mutex.ReleaseMutex(); if (gateOwned) checkGate.ReleaseMutex(); }
         }
     }
@@ -374,12 +413,13 @@ public sealed class UpdateChecker
             try {
                 cancellation.ThrowIfCancellationRequested();
                 if (!AutoEnabled()) return false;
-                var state = ReadState();
-                string installed = ReadInstalledVersion(); var current = KitVersion.Stable(installed);
+                string portableId;
+                string installed = ReadInstalledVersion(out portableId); var current = KitVersion.Stable(installed);
+                var state = ReadState(portableId);
                 if (current == null || latest.CompareTo(current) <= 0 || state.Outcome != "success" ||
                     state.LatestVersion != version || state.Notified.Contains(version)) return false;
                 if (!show()) return false;
-                state.Notified.Add(version); SaveState(state); return true;
+                state.Notified.Add(version); SaveState(state, portableId); return true;
             } finally { mutex.ReleaseMutex(); }
         }
     }

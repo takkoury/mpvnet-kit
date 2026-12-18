@@ -9,6 +9,17 @@ $json=New-Object Web.Script.Serialization.JavaScriptSerializer
 function Test-AbsoluteConfigPath($Path) {
     return $Path -is [string] -and $Path -match '\A(?:[A-Za-z]:[\\/]|\\\\[^?.\\/][^\\/]*[\\/][^\\/]+)'
 }
+function Test-ReceiptTarget($Receipt, [string]$ConfigDirectory) {
+    if ($Receipt.ContainsKey('portableInstance')) {
+        # "." refers to this copy's config, independent of the process working directory.
+        return $Receipt.target -is [string] -and $Receipt.target -ceq '.' -and $Receipt.Count -eq 7 -and
+            $ConfigDirectory.EndsWith('\portable_config',[StringComparison]::OrdinalIgnoreCase) -and
+            $Receipt.portableInstance -is [string] -and $Receipt.portableInstance -cmatch '\A(?!0{32})[0-9a-f]{32}\z' -and
+            $Receipt.packageManifestSha256 -is [string] -and $Receipt.packageManifestSha256 -cmatch '\A[0-9a-f]{64}\z'
+    }
+    return (Test-AbsoluteConfigPath $Receipt.target) -and
+        [string]::Equals([IO.Path]::GetFullPath($Receipt.target).TrimEnd('\','/'),$ConfigDirectory,[StringComparison]::OrdinalIgnoreCase)
+}
 try {
     if(-not [IO.Path]::IsPathRooted($RequestPath)){throw '关于窗口请求路径无效。'}
     $file=Get-Item -LiteralPath $RequestPath
@@ -36,8 +47,7 @@ try {
                     $receipt=$json.DeserializeObject($utf8.GetString($bytes).TrimStart([char]0xFEFF))
                     if($receipt -is [Collections.IDictionary] -and $receipt.schema -is [int] -and $receipt.schema -eq 1 -and
                        $receipt.owner -is [string] -and $receipt.owner -ceq 'mpvnet-kit' -and $receipt.kind -is [string] -and $receipt.kind -ceq 'receipt' -and
-                       (Test-AbsoluteConfigPath $receipt.target) -and
-                       [string]::Equals([IO.Path]::GetFullPath($receipt.target).TrimEnd('\','/'),$configDirectory,[StringComparison]::OrdinalIgnoreCase) -and
+                       (Test-ReceiptTarget $receipt $configDirectory) -and
                        $receipt.packageVersion -is [string] -and $receipt.packageVersion -cmatch '\A[0-9A-Za-z][0-9A-Za-z._+\-]{0,127}\z'){
                         $data['package_version']=$receipt.packageVersion
                     }

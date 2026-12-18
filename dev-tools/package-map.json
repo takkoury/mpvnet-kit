@@ -2,7 +2,7 @@
   "schema": 1,
   "version": "0.6.0",
   "portable": {
-    "version": "0.7.1",
+    "version": "0.8.0",
     "files": [
       {
         "source": "licenses/yt-dlp-2026.11.23/LICENSE",
@@ -850,6 +850,36 @@
     {
       "source": "docs/installation.md",
       "destination": "docs/installation.md",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "docs/standard-installation.md",
+      "destination": "docs/standard-installation.md",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "docs/addon-installation.md",
+      "destination": "docs/addon-installation.md",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "docs/portable-installation.md",
+      "destination": "docs/portable-installation.md",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "docs/legacy-installation.md",
+      "destination": "docs/legacy-installation.md",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
+      "source": "docs/inno-installation.md",
+      "destination": "docs/inno-installation.md",
       "component": "author",
       "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
     },

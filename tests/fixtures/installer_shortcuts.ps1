@@ -53,7 +53,7 @@ internal static class FakePlayer {
 $digest = (Get-KitHash $player)
 $source = [IO.File]::ReadAllText((Join-Path $SourceRoot 'src/player-launch/PlayerLaunch.cs'))
 $source += 'internal static class PlayerIdentity { internal const string Sha256 = "' + $digest + '"; }'
-Add-Type -OutputType WindowsApplication -OutputAssembly $fixtureLauncher -TypeDefinition $source -ReferencedAssemblies System,System.Windows.Forms
+Add-Type -OutputType WindowsApplication -OutputAssembly $fixtureLauncher -TypeDefinition $source -ReferencedAssemblies System,System.Windows.Forms,System.Web.Extensions
 [IO.File]::WriteAllText((Join-Path $package 'config/mpv.conf'), '# test')
 $manifest = @{ schema=1; version='test'; files=@(
     @{ path='config/mpv.conf'; sha256=(Get-KitHash (Join-Path $package 'config/mpv.conf')) },

@@ -73,17 +73,21 @@ assert(#calls==1 and #messages==0)""")
 
 @unittest.skipUnless(os.name == 'nt', 'Requires Windows WPF')
 class AboutWindowTests(unittest.TestCase):
-    def launch(self, update=None, receipt=None):
+    def launch(self, update=None, receipt=None, portable=False):
         with tempfile.TemporaryDirectory(prefix='mpvnet-about-test-') as temp:
             request = Path(temp)/'request.json'
             data = dict(schema=1, token='fixture', parent_pid=os.getpid(), activation_path=str(request)+'.activate',
                         host_version='7.1.2.0', mpv_version='mpv fixture', ffmpeg_version='ffmpeg fixture')
             data.update(update or {})
             if receipt is not None:
-                data['config_directory'] = temp
-                value = dict(schema=1, owner='mpvnet-kit', kind='receipt', target=temp, packageVersion='0.5.0-m3.5-preview')
+                config = Path(temp)
+                if portable:
+                    config = config / ('移动后的副本/portable_config' if portable == 'flat' else '移动后的副本/player/portable_config')
+                    config.mkdir(parents=True)
+                data['config_directory'] = str(config)
+                value = dict(schema=1, owner='mpvnet-kit', kind='receipt', target=str(config), packageVersion='0.5.0-m3.5-preview')
                 value.update(receipt)
-                (Path(temp)/'.mpvnet-kit-install.json').write_text(json.dumps(value), encoding='utf-8')
+                (config/'.mpvnet-kit-install.json').write_text(json.dumps(value), encoding='utf-8')
             request.write_text(json.dumps(data), encoding='utf-8')
             result = subprocess.run(['powershell.exe','-NoProfile','-STA','-ExecutionPolicy','Bypass','-File',
                 str(ROOT/'config/helpers/about-window.ps1'),'-RequestPath',str(request),'-ValidateOnly'], capture_output=True, timeout=30)
@@ -113,6 +117,22 @@ class AboutWindowTests(unittest.TestCase):
         code, data = self.launch(receipt={})
         self.assertEqual(code, 0, data)
         self.assertEqual(data['package_version'], '0.5.0-m3.5-preview')
+
+    def test_relative_version_only_for_the_portable_layout_and_identity(self):
+        identity = dict(target='.', portableInstance='a' * 32, packageVersion='0.7.1', packageManifestSha256='b' * 64)
+        for layout in (True, 'flat'):
+            code, data = self.launch(receipt=identity, portable=layout)
+            self.assertEqual(code, 0, data)
+            self.assertEqual(data['package_version'], '0.7.1')
+        for receipt, layout in ((identity, False), ({'target': '.'}, True),
+                                (dict(identity, portableInstance=['a' * 32]), True),
+                                (dict(identity, packageManifestSha256='invalid'), True),
+                                (dict(identity, target='..'), True)):
+            with self.subTest(receipt=receipt, layout=layout):
+                code, data = self.launch(receipt=receipt, portable=layout)
+                self.assertEqual(code, 0, data)
+                self.assertEqual(data['package_version'], '未能读取')
+                self.assertEqual(data['host_version'], '7.1.2.0')
 
     def test_invalid_receipt_identity_or_version_preserves_host_information(self):
         for receipt in ({'owner': 'other'}, {'owner': ['mpvnet-kit']}, {'kind': ['receipt']}, {'schema': True},

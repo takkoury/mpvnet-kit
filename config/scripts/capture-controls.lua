@@ -39,6 +39,7 @@ local failure_reasons = {
     ['directory'] = '文件夹不可用', ['temporary-file'] = '请检查临时文件夹',
     ['no-video'] = '请先打开视频',
     ['stream-unavailable'] = '此视频无法导出片段\n请换一个视频',
+    ['unsupported-proxy'] = '仅支持无需身份验证的 HTTP 代理',
     ['save'] = '无法保存文件', ['encode-mp4'] = 'MP4 生成失败',
     ['encode-webp'] = 'WebP 生成失败', ['encode-gif'] = 'GIF 生成失败',
     ['cancelled'] = '操作已取消',
@@ -231,13 +232,15 @@ local function clip_point()
     if not video or (audio_track and not audio) then
         report_failure('导出失败', {reason = 'stream-unavailable'}); return
     end
+    local proxy = paths.ffmpeg_proxy(video.path, audio and audio.path)
+    if proxy == false then report_failure('导出失败', {reason = 'unsupported-proxy'}); return end
     local format = clipboard_format -- Freeze the choice for this asynchronous export.
     local payload = {action = 'clip', title = title(), start = a, finish = pos,
         clipboard_format = format,
         video = video, audio = audio, audio_delay = mp.get_property_number('audio-delay', 0),
         headers = mp.get_property_native('http-header-fields', {}),
         user_agent = mp.get_property('user-agent'), referrer = mp.get_property('referrer'),
-        http_proxy = mp.get_property('http-proxy')}
+        http_proxy = proxy}
     pending_clip = {start = a, finish = pos, media_generation = media_generation}
     a = nil
     run(payload, format:upper() .. ' 已保存并复制', '导出失败', function(data)

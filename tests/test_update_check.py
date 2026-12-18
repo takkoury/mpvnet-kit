@@ -51,6 +51,12 @@ class UpdateCheckTests(unittest.TestCase):
     def test_receipt_identity_and_development_versions(self):
         self.run_case('receipt')
 
+    def test_portable_receipt_follows_the_current_copy_and_keeps_state_local(self):
+        self.run_case('portable-receipt')
+
+    def test_portable_update_state_follows_the_copy_and_migrates_old_paths(self):
+        self.run_case('portable-state')
+
     def test_daily_throttle_failure_cache_and_manual_retry(self):
         self.run_case('throttle')
 

@@ -80,6 +80,99 @@ public static class UpdateCases
             File.WriteAllText(path, UpdateData.Json().Serialize(data)); Require(checker.ReadInstalledVersion() == "", "receipt target");
             File.Delete(path); File.WriteAllText(Path.Combine(directory, "manifest.json"), "{\"version\":\"9.9.9\"}");
             Require(checker.Check(() => true, CancellationToken.None).Status == "uninstalled" && transport.Calls == 0, "manifest fallback");
+        } else if (name == "portable-receipt") {
+            string original = Path.Combine(directory, "original", "player", "portable_config");
+            string copy = Path.Combine(directory, "copy", "portable_config");
+            Directory.CreateDirectory(original);
+            Directory.CreateDirectory(copy);
+            const string receipt = ".mpvnet-kit-install.json";
+            const string state = ".mpvnet-kit-update.json";
+            Receipt(original, "0.5.0");
+            var data = UpdateData.Read(Path.Combine(original, receipt), 1048576);
+            data["target"] = ".";
+            data["portableInstance"] = new string('a', 32);
+            data["packageManifestSha256"] = new string('b', 64);
+            string text = UpdateData.Json().Serialize(data);
+            File.WriteAllText(Path.Combine(original, receipt), text);
+            File.Copy(Path.Combine(original, receipt), Path.Combine(copy, receipt));
+            File.WriteAllText(Path.Combine(directory, receipt), text);
+            var checker = new UpdateChecker(copy, transport, () => now);
+            Require(checker.CurrentVersion == "0.5.0" &&
+                checker.MutexName != new UpdateChecker(original, transport, () => now).MutexName, "copy identity");
+            Require(checker.Check(() => false, CancellationToken.None).Available &&
+                File.Exists(Path.Combine(copy, state)) && !File.Exists(Path.Combine(original, state)), "copy state");
+            Require(new UpdateChecker(directory, transport, () => now).CurrentVersion == "", "unrelated layout");
+            foreach (var invalid in new Dictionary<string, object> {
+                { "target", copy }, { "portableInstance", new string('A', 32) }, { "packageManifestSha256", 1 }
+            }) {
+                var bad = new Dictionary<string, object>(data);
+                bad[invalid.Key] = invalid.Value;
+                File.WriteAllText(Path.Combine(copy, receipt), UpdateData.Json().Serialize(bad));
+                Require(checker.ReadInstalledVersion() == "", "invalid portable " + invalid.Key);
+            }
+            data.Remove("portableInstance");
+            File.WriteAllText(Path.Combine(copy, receipt), UpdateData.Json().Serialize(data));
+            Require(checker.Check(() => true, CancellationToken.None).Status == "uninstalled" && transport.Calls == 1,
+                "relative target without portable identity");
+        } else if (name == "portable-state") {
+            const string marker = ".mpvnet-kit-install.json";
+            const string cache = ".mpvnet-kit-update.json";
+            string first = Path.Combine(directory, "first", "player", "portable_config");
+            string second = Path.Combine(directory, "搬家 副本", "player", "portable_config");
+            Directory.CreateDirectory(first);
+            Directory.CreateDirectory(second);
+            string id = new string('a', 32);
+            string receipt = UpdateData.Json().Serialize(new {
+                schema = 1, owner = "mpvnet-kit", kind = "receipt", target = ".", packageVersion = "0.5.0",
+                portableInstance = id, packageManifestSha256 = new string('b', 64)
+            });
+            File.WriteAllText(Path.Combine(first, marker), receipt);
+            var origin = new UpdateChecker(first, transport, () => now);
+            Require(origin.Check(() => false, CancellationToken.None).Available &&
+                origin.TryNotify("0.6.0", () => true, CancellationToken.None), "first check");
+            foreach (var path in Directory.GetFiles(first)) File.Copy(path, Path.Combine(second, Path.GetFileName(path)));
+            string sourceState = File.ReadAllText(Path.Combine(first, cache));
+            var copy = new UpdateChecker(second, transport, () => now);
+            now = now.AddHours(23);
+            Require(copy.Check(() => false, CancellationToken.None).Available && transport.Calls == 1, "copied daily throttle");
+            now = now.AddHours(2);
+            Require(copy.Check(() => false, CancellationToken.None).Available && transport.Calls == 2, "check after moving");
+            Require(!copy.TryNotify("0.6.0", () => true, CancellationToken.None), "duplicate notification after moving");
+            Require(File.ReadAllText(Path.Combine(first, cache)) == sourceState, "changed original state");
+            string path2 = Path.Combine(second, cache);
+            var data = UpdateData.Read(path2, 65536);
+            Require(UpdateData.Text(data, "target") == "." && UpdateData.Text(data, "portableInstance") == id,
+                "portable state identity");
+            // Pre-fix builds stored an absolute path. The old drive may no longer exist.
+            data.Remove("portableInstance");
+            data["target"] = @"Z:\Former\player\portable_config";
+            File.WriteAllText(path2, UpdateData.Json().Serialize(data));
+            now = now.AddHours(25);
+            Require(copy.Check(() => false, CancellationToken.None).Available && transport.Calls == 3,
+                "legacy absolute state after moving");
+            var migrated = UpdateData.Read(path2, 65536);
+            Require(UpdateData.Text(migrated, "target") == "." && UpdateData.Text(migrated, "portableInstance") == id &&
+                !copy.TryNotify("0.6.0", () => true, CancellationToken.None), "migrated notification history");
+            now = now.AddHours(25);
+            migrated["portableInstance"] = new string('d', 32);
+            File.WriteAllText(path2, UpdateData.Json().Serialize(migrated));
+            Require(copy.Check(() => false, CancellationToken.None).Status == "failed" && transport.Calls == 3,
+                "foreign instance");
+            foreach (string bad in new[] { "other", @"\\server\share\player\portable_config",
+                                          @"Z:\Elsewhere", @"Z:\..\player\portable_config" }) {
+                data["target"] = bad;
+                File.WriteAllText(path2, UpdateData.Json().Serialize(data));
+                Require(copy.Check(() => false, CancellationToken.None).Status == "failed" && transport.Calls == 3,
+                    "invalid absolute state");
+            }
+            Receipt(second, "0.5.0");
+            data["target"] = first;
+            File.WriteAllText(path2, UpdateData.Json().Serialize(data));
+            Require(copy.Check(() => false, CancellationToken.None).Status == "failed" && transport.Calls == 3,
+                "standard absolute state must not migrate");
+            File.WriteAllText(path2, sourceState);
+            Require(copy.Check(() => false, CancellationToken.None).Status == "failed" && transport.Calls == 3,
+                "standard state must not accept relative identity");
         } else if (name == "throttle") {
             Receipt(directory, "0.5.0"); transport.Fail = true; var checker = new UpdateChecker(directory, transport, () => now);
             Require(checker.Check(() => false, CancellationToken.None).Status == "failed", "network failure");

@@ -35,8 +35,9 @@ local mp = {
         return default
     end,
     get_property=function(name) return props[name] or (name=='working-directory' and 'X:/' or 'fixture.mkv') end,
-    get_property_native=function(name)
+    get_property_native=function(name, default)
         if name=='track-list' then return tracks end
+        if native[name]==nil then return default end
         return native[name]
     end,
     get_time=function() return time end,
@@ -217,14 +218,14 @@ local a = 'http://fixture/audio'
 local prefix = '!new_stream;!no_clip;!no_chapters;%'
 local edl = 'edl://'..prefix..#a..'%'..a..';'..prefix..#v..'%'..v
 props['stream-open-filename'] = edl..';!global_tags,album=%5%x;y,z'
-props['http-proxy'] = 'http://127.0.0.1:1234'
+native['http-proxy'] = 'http://127.0.0.1:1234'
 native['user-data/mpv/ytdl/json-subprocess-result/stdout'] = 'extraction'
 extraction = {requested_formats={{acodec='none',vcodec='h264',url=v},{acodec='aac',vcodec='none',url=a}}}
 tracks = {{type='audio',id=2,['ff-index']=0},{type='video',id=1,['ff-index']=1}}
 clip('mp4')
 eq(calls[1].video.path,v); eq(calls[1].video.index,'v:0')
 eq(calls[1].audio.path,a); eq(calls[1].audio.index,'a:0')
-eq(calls[1].http_proxy,props['http-proxy']); finish('mp4','split.mp4')
+eq(calls[1].http_proxy,native['http-proxy']); finish('mp4','split.mp4')
 tracks[3] = {type='audio',id=3,external=true,['external-filename']='voice.m4a',['ff-index']=1}
 native.aid=3; clip('mp4')
 eq(calls[2].audio.path,'X://voice.m4a'); eq(calls[2].audio.index,1); finish('mp4','voice.mp4')
@@ -251,6 +252,34 @@ eq(#calls,0);eq(state.a,1);eq(state.busy,false);eq(state.pending_clip,nil)
 tracks={{type='video',id=1,['ff-index']=0}}
 bindings['clip-point']();eq(#calls,1);eq(state.a,nil);eq(state.busy,true)
 ''' % (tracks, json.dumps(message, ensure_ascii=False)))
+
+    def test_proxy_for_web_inputs_obeys_stream_override_and_never_stages_credentials(self):
+        self.run_case(r'''
+local proxy='http://[::1]:8080/'
+local stream={http_proxy=proxy}
+native['stream-lavf-o']=stream
+native['http-proxy']='http://127.0.0.1:8081'
+props['stream-open-filename']='https://fixture/video'
+clip('mp4');eq(calls[1].http_proxy,proxy);finish('mp4','first.mp4')
+stream.http_proxy=''
+clip('mp4');eq(calls[2].http_proxy,'');finish('mp4','direct.mp4')
+
+-- An external HTTP audio track still requires routing for a local video.
+props['stream-open-filename']='D:/local.mp4'
+tracks[2]={type='audio',id=2,external=true,['external-filename']='HTTP://fixture/audio',['ff-index']=0}
+stream.http_proxy='http://user:secret@proxy.invalid'
+payload=nil
+clip('mp4')
+eq(#calls,2);eq(payload,nil);eq(state.a,1);eq(state.busy,false)
+eq(messages[#messages],'导出失败\n仅支持无需身份验证的 HTTP 代理')
+stream.http_proxy=proxy
+bindings['clip-point']()
+eq(calls[3].http_proxy,proxy);finish('mp4','retry.mp4')
+native['stream-lavf-o']=nil
+native['http-proxy']='http://user:secret@proxy.invalid'
+tracks[2]=nil
+clip('mp4');eq(calls[4].http_proxy,nil)
+''')
 
     def test_media_changes_hide_ranges_without_interrupting_worker(self):
         self.run_case('''

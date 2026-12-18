@@ -430,12 +430,47 @@ function Get-KitDirectoryContext([string]$Path) {
             nearestExistingParent = $parent.FullName; nearestExistingParentIdentity = $parentIdentity }
     } finally { foreach ($handle in $locks.Values) { $handle.Dispose() } }
 }
+function Assert-KitLegacyTarget([string]$Config) {
+    if ([IO.Path]::GetFileName($Config) -ine 'portable_config') { return }
+    $playerDir = [IO.Path]::GetDirectoryName($Config)
+    # Transactions can temporarily remove the receipt. Check the portable
+    # root beside mpvnet.exe and the earlier layout with a player subfolder.
+    $roots = @($playerDir)
+    if ([IO.Path]::GetFileName($playerDir) -ieq 'player') {
+        $roots += [IO.Path]::GetDirectoryName($playerDir)
+    }
+    $reason = '这是便携安装。请使用该文件夹中的 mpvnet-kit.exe 管理，或重新打开完整安装包。'
+    foreach ($root in $roots) {
+        $store = Get-KitPath $root '.mpvnet-kit'
+        if (-not (Test-KitEntryExists $store)) { continue }
+        foreach ($name in @('installation.json', 'pending.json', 'committed.json')) {
+            if (Test-KitEntryExists (Get-KitPath $store $name)) { throw $reason }
+        }
+    }
+    # Also protect a copied player whose maintenance directory was left behind.
+    $marker = Get-KitPath $Config $script:ReceiptName
+    if ([IO.File]::Exists($marker)) {
+        $file = [IO.File]::OpenRead($marker)
+        try {
+            if ($file.Length -le 4096) {
+                $reader = New-Object IO.StreamReader($file, $script:KitUtf8)
+                try { $receipt = $reader.ReadToEnd() | ConvertFrom-Json }
+                catch { return } # Invalid legacy receipts are refused by Get-KitReceipt.
+                finally { $reader.Dispose() }
+                if ($receipt -and $receipt.PSObject.Properties['portableInstance']) { throw $reason }
+            }
+        } finally { $file.Dispose() }
+    }
+}
 function Get-KitTargetContext {
     [CmdletBinding()]
     param([Parameter(Mandatory=$true)][string]$PlayerPath, [string]$ConfigDirectory = '')
     $player = Get-KitPlayer $PlayerPath
     $home = [Environment]::GetEnvironmentVariable('MPVNET_HOME', [EnvironmentVariableTarget]::Process)
     $portable = Join-Path ([IO.Path]::GetDirectoryName($player)) 'portable_config'
+    # Check the selected player before a global MPVNET_HOME or an explicit
+    # target could redirect a legacy operation into a different configuration.
+    if ([IO.Path]::GetFileName($player) -ieq 'mpvnet.exe') { Assert-KitLegacyTarget $portable }
     $portableExists = Test-KitEntryExists $portable
     if ($ConfigDirectory) {
         $target = $ConfigDirectory; $source = 'explicit'; $label = '显式指定的配置目录'
@@ -452,6 +487,7 @@ function Get-KitTargetContext {
         $target = Join-Path (Get-KitRoot $roaming) 'mpv.net'; $source = 'appdata'; $label = '当前用户 Roaming AppData（安装模式）'
     }
     $directory = Get-KitDirectoryContext $target
+    if ($directory.target -ine $portable) { Assert-KitLegacyTarget $directory.target }
     $context = [ordered]@{ target = $directory.target; source = $source; sourceLabel = $label;
         environmentHome = $home; portableExists = $portableExists; targetExists = $directory.targetExists;
         targetIdentity = $directory.targetIdentity; nearestExistingParent = $directory.nearestExistingParent;

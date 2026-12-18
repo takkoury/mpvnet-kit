@@ -62,6 +62,26 @@ function paths.ffmpeg()
     return options.ffmpeg_path ~= '' and options.ffmpeg_path or paths.private_tool('ffmpeg')
 end
 
+local function http_input(value)
+    return value and value:sub(1, 8):lower():match('^https?://')
+end
+
+-- libmpv applies stream-lavf-o after http-proxy. The bundled ytdl_hook
+-- records its route there. Preserve an explicit empty override as well.
+-- nil leaves FFmpeg's defaults alone; false blocks unsafe forwarding.
+function paths.ffmpeg_proxy(input, other)
+    if not http_input(input) and not http_input(other) then return end
+    local stream = mp.get_property_native('stream-lavf-o', {})
+    local proxy = stream.http_proxy
+    if proxy == nil then
+        proxy = mp.get_property_native('http-proxy', '')
+        if proxy == '' then return end
+    end
+    if proxy == '' then return '' end
+    if type(proxy) ~= 'string' or not proxy:lower():match('^http://[^%s%c/@?#\\]+/?$') then return false end
+    return 'http://' .. proxy:sub(8)
+end
+
 function paths.deno_option()
     local deno = paths.private_tool('deno')
     return deno and 'deno:' .. deno

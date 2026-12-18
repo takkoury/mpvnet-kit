@@ -108,6 +108,50 @@ class InstallTargets(unittest.TestCase):
         self.assertEqual(list(target.iterdir()), [])
         self.assertFalse((case / 'backups').exists())
 
+    def test_legacy_tools_do_not_redirect_portable_maintenance_to_home(self):
+        self.check_portable_target(flat=False)
+
+    def test_legacy_tools_refuse_flat_portable_config_and_pending_records(self):
+        self.check_portable_target(flat=True)
+
+    def check_portable_target(self, *, flat):
+        case, player, package, target, env = self.cli_fixture()
+        if flat:
+            player = player.parent.rename(case / 'flat') / 'mpvnet.exe'
+        config = player.parent / 'portable_config'
+        config.mkdir()
+        marker = config / '.mpvnet-kit-install.json'
+        identity = dict(schema=1, owner='mpvnet-kit', kind='receipt', target='.', portableInstance='a' * 32,
+                        packageVersion='0.7.1', packageManifestSha256='b' * 64)
+        marker.write_text(json.dumps(identity), encoding='utf-8')
+        other = case / 'unrelated/player/mpvnet.exe'
+        other.parent.mkdir(parents=True)
+        other.write_bytes(player.read_bytes())
+        args = ['-PackageRoot', package, '-BackupRoot', case / 'backups']
+
+        def refused(selected, *extra):
+            result = self.invoke_cli('install.ps1', ['-PlayerPath', selected, *args, *extra], env, case, expected=1)
+            self.assertIn('便携安装', json.loads(result)['error'])
+
+        refused(player)  # Just the player tree was copied, without the maintenance files.
+        store = (player.parent if flat else case) / '.mpvnet-kit'
+        store.mkdir()
+        (store / 'installation.json').write_text('{}', encoding='utf-8')
+        marker.write_text('{', encoding='utf-8')
+        refused(player, '-ConfigDirectory', target)
+        marker.unlink()
+        refused(player)
+        refused(other, '-ConfigDirectory', config)
+        (store / 'installation.json').rename(store / 'pending.json')
+        refused(player)
+        (store / 'pending.json').rename(store / 'committed.json')
+        refused(player, '-ConfigDirectory', target)
+        preview = self.invoke_cli('install.ps1', ['-PlayerPath', other, *args], env, case)
+        self.assertEqual(json.loads(preview)['target'], str(target))
+        self.assertEqual(list(target.iterdir()), [])
+        self.assertEqual(list(config.iterdir()), [])
+        self.assertFalse((case / 'backups').exists())
+
     def test_cli_dependency_target_and_text(self):
         case, player, package, target, env = self.cli_fixture()
         args = ['-PlayerPath', player, '-PackageRoot', package]

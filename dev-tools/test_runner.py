@@ -20,6 +20,7 @@ PROFILES = {
     'core': (
         'test_context_menu.ContextMenu', 'test_context_menu_build.ContextMenuBuild', 'test_danmaku.DanmakuTests',
         'test_package_build.PackageBuild', 'test_settings_build.SettingsBuild', 'test_playlist_input_build.PlaylistInputBuild', 'test_user_preferences_export.UserPreferencesExport',
+        'test_standard_package.StandardPackageBuild', 'test_portable_zip.PortableZipTests',
         'test_playlist_window_build.PlaylistWindowBuild',
         'test_test_support.TestSupport', 'test_test_runner.RunnerContract',
         'test_documentation.DocumentationLinks',
@@ -54,6 +55,7 @@ PROFILES = {
         'test_user_shortcuts.UserShortcuts', 'test_user_settings.UserSettings', 'test_settings_display.SettingsDisplay',
     ),
     'helpers': (
+        'test_standard_shell.StandardShell', 'test_standard_lifecycle.StandardLifecycle',
         'test_playlist_input.PlaylistInput',
         'test_playlist_files.PlaylistFiles',
         'test_playlist_input_build.PlaylistInputCompilation',

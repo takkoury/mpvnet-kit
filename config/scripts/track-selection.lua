@@ -1003,6 +1003,7 @@ local lines_empty = {
     bitmap={empty_title='当前主字幕为图形字幕', empty_hint='图形字幕不含可提取的文字。'},
     source={empty_title='无法读取当前主字幕', empty_hint='请检查媒体与字幕来源，然后重试。', can_retry=true},
     failed={empty_title='未能提取字幕行', empty_hint='请确认媒体与字幕来源可读取，然后重试。', can_retry=true},
+    unsupported_proxy={empty_title='未能提取字幕行', empty_hint='仅支持无需身份验证的 HTTP 代理。', can_retry=true},
     ffmpeg={empty_title='无法启动 FFmpeg', empty_hint='请检查 FFmpeg 路径，或将 FFmpeg 加入 PATH，然后重试。', can_retry=true},
     timeout={empty_title='读取字幕行超时', empty_hint='请检查媒体与字幕来源，然后重试。', can_retry=true},
     too_large={empty_title='字幕内容超过读取限制', empty_hint='最多读取 8 MiB、显示 10000 行字幕。'},

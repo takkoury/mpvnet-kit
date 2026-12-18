@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,17 @@ PACKAGER = ROOT / 'dev-tools/prepare-release.py'
 
 
 class PackageBuild(unittest.TestCase):
+    def test_license_index_matches_complete_package(self):
+        spec = json.loads((ROOT / 'dev-tools/package-map.json').read_text(encoding='utf-8'))
+        files = spec['files'] + spec['portable']['files']
+        licenses = (ROOT / 'LICENSES.md').read_text(encoding='utf-8')
+        notices, _, section = licenses.partition('## MIT 适用文件')
+        listed = re.findall(r'^- `([^`]+)`$', section.partition('\n## ')[0], re.MULTILINE)
+        self.assertCountEqual(listed, [f['destination'] for f in files if f['component'] == 'author'])
+        for item in files:
+            if item['component'] == 'documentation-media':
+                self.assertIn(f"`{item['destination']}`", notices)
+
     def test_missing_menu_sources_and_stale_binary_are_rejected_before_writes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -279,10 +291,10 @@ class PackageBuild(unittest.TestCase):
             source, upstream, _ = self.portable_fixture(root)
             destination, output = root / 'package', root / 'installer.exe'
             with self.assertRaisesRegex(ValueError, 'missing or linked Inno Setup script source'):
-                build_portable_release(source, upstream, destination, output)
+                build_portable_release(source, upstream, destination, output, backend='inno')
             compiler = self.inno_fixture(root, source)
             before = self.snapshot(root)
-            report = build_portable_release(source, upstream, destination, output, iscc=compiler)
+            report = build_portable_release(source, upstream, destination, output, backend='inno', iscc=compiler)
             self.assertTrue(report['dry_run'])
             self.assertEqual(report['installer_backend'], 'inno-setup')
             self.assertEqual(report['inno_version'], '6.7.4')
@@ -295,13 +307,13 @@ class PackageBuild(unittest.TestCase):
             compiler = self.inno_fixture(root, source)
             destination, output = root / 'package', root / 'installer.exe'
             with self.assertRaisesRegex(ValueError, 'requires --iscc'):
-                build_portable_release(source, upstream, destination, output, apply=True)
+                build_portable_release(source, upstream, destination, output, backend='inno', apply=True)
             (compiler.parent / 'Setup.e32').write_bytes(b'modified template')
             with self.assertRaisesRegex(ValueError, 'SHA256 mismatch: Setup.e32'):
-                build_portable_release(source, upstream, destination, output, iscc=compiler, apply=True)
+                build_portable_release(source, upstream, destination, output, backend='inno', iscc=compiler, apply=True)
             (source / INNO_LANGUAGE).write_bytes(b'modified translation')
             with self.assertRaisesRegex(ValueError, 'Chinese language SHA256 mismatch'):
-                build_portable_release(source, upstream, destination, output, apply=True)
+                build_portable_release(source, upstream, destination, output, backend='inno', apply=True)
             self.assertFalse(destination.exists())
             self.assertFalse(output.exists())
 
@@ -337,11 +349,11 @@ class PackageBuild(unittest.TestCase):
 
             with patch('portable_release.subprocess.run', return_value=SimpleNamespace(returncode=2, stdout='broken script')):
                 with self.assertRaisesRegex(ValueError, 'broken script'):
-                    build_portable_release(source, upstream, destination, output, iscc=compiler, apply=True)
+                    build_portable_release(source, upstream, destination, output, backend='inno', iscc=compiler, apply=True)
                 self.assertFalse(destination.exists())
                 self.assertFalse(output.exists())
             with patch('portable_release.subprocess.run', side_effect=compile_installer):
-                report = build_portable_release(source, upstream, destination, output, iscc=compiler, apply=True)
+                report = build_portable_release(source, upstream, destination, output, backend='inno', iscc=compiler, apply=True)
             self.assertEqual(self.snapshot(destination), staged)
             self.assertEqual(output.read_bytes(), b'MZfixture')
             self.assertEqual(report['exe_sha256'], hashlib.sha256(output.read_bytes()).hexdigest())
