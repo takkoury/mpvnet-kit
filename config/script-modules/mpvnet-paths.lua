@@ -4,11 +4,29 @@ local utils = require('mp.utils')
 local options = {capture_root = '', ffmpeg_path = '', python_path = '', mpv_path = ''}
 require('mp.options').read_options(options, 'mpvnet-local')
 local paths = {options = options}
+local max_config_bytes = 256*1024
+
+-- Only absence is a missing file. Preserve an existing empty file for CAS
+-- and leave the meaning of empty content to the caller's parser.
+function paths.read_config(path)
+    local file,_,errno=io.open(path,'rb')
+    if not file then
+        if errno==2 and not utils.file_info(path) then return '',false end
+        return nil,nil,'无法读取配置；请检查文件权限'
+    end
+    local raw,read_error=file:read(max_config_bytes+1)
+    local closed=file:close()
+    if read_error or not closed then return nil,nil,'读取配置失败' end
+    -- A positive-length read at EOF returns nil without an error in Lua 5.1.
+    raw=raw or ''
+    if #raw>max_config_bytes then return nil,nil,'配置文件超过 256 KiB 限制' end
+    return raw,true
+end
 
 -- Match mp.options line semantics. Preserve the source file in the storage
 -- helper; this reader only exposes the four supported machine-local values.
 function paths.parse_local(raw)
-    if type(raw)~='string' or #raw>256*1024 then return nil,'本机路径配置无效或超过 256 KiB' end
+    if type(raw)~='string' or #raw>max_config_bytes then return nil,'本机路径配置无效或超过 256 KiB' end
     local values,seen={capture_root='',ffmpeg_path='',python_path='',mpv_path=''},{}
     for line in (raw..'\n'):gmatch('(.-)\n') do
         line=line:gsub('\r$','')
@@ -25,12 +43,7 @@ end
 
 function paths.capture_root()
     local path=mp.command_native({'expand-path','~~/script-opts/mpvnet-local.conf'})
-    local file,_,errno=io.open(path,'rb')
-    if not file then
-        if errno==2 and not utils.file_info(path) then return '' end
-        return options.capture_root
-    end
-    local raw=file:read(256*1024+1);file:close()
+    local raw=paths.read_config(path)
     local values=paths.parse_local(raw)
     return values and values.capture_root or options.capture_root
 end

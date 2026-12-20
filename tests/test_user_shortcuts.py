@@ -33,8 +33,10 @@ class UserShortcuts(unittest.TestCase):
         cls.source = 'local input_source = [===[\n' + (ROOT / 'config/input.conf').read_text(encoding='utf-8') + '\n]===]\n' + cls.source
         cls.source = 'local native_commands = {' + ','.join(json.dumps(command) for command in sorted(NATIVE_COMMANDS)) + '}\n' + cls.source
 
-    def run_case(self, name, initial_document=None):
+    def run_case(self, name, initial_document=None, initial_input=None):
         setup = '' if initial_document is None else 'files[user_path]=[===[' + initial_document + ']===]'
+        if initial_input is not None:
+            setup += '\nfiles[config.."input.conf"]=[===[' + initial_input + ']===]'
         source = self.source.replace('-- INITIAL DOCUMENT IS INSERTED HERE', setup)
         self.lua.execute(source + '\n' + name + '()', name='user-shortcuts/' + name)
 
@@ -131,11 +133,29 @@ class UserShortcuts(unittest.TestCase):
     def test_runtime_uses_direct_default_keybind_and_keeps_forced_sections(self):
         self.run_case('direct_default_bindings')
 
+    def test_unrelated_settings_changes_publish_revision_without_keybind_or_keyup(self):
+        self.run_case('unrelated_settings_changes_publish_without_rebinding')
+
+    def test_same_valid_map_is_fully_applied_after_invalid_or_conflicting_config(self):
+        self.run_case('recovery_of_an_invalid_or_conflicting_map_still_applies_valid_bindings')
+
+    def test_existing_empty_json_does_not_become_writable_or_apply_defaults(self):
+        self.run_case('startup_empty_json_stays_corrupt_until_file_is_removed', '')
+
+    def test_empty_managed_input_keeps_shortcuts_unavailable(self):
+        self.run_case('empty_managed_input_does_not_apply_shortcut_defaults', initial_input='')
+
     def test_changed_keys_are_released_before_rebinding(self):
         self.run_case('release_changed_keys')
 
     def test_keybind_failure_restores_previous_runtime_mapping(self):
         self.run_case('binding_failure')
+
+    def test_failed_rollback_restores_extra_key_on_next_valid_map(self):
+        self.run_case('restore_orphaned_key_on_next_valid_map')
+
+    def test_failed_rollback_retains_extra_key_across_failures_and_allows_reassignment(self):
+        self.run_case('reuse_orphaned_key_after_repeated_failures')
 
     def test_runtime_success_waits_for_writer_then_publishes(self):
         self.run_case('save_success')

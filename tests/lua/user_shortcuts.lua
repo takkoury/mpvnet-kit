@@ -5,7 +5,7 @@ local files, requests, commands, timers, bindings, events, messages, removed = {
 local config = 'X:/config/'
 local user_path = config .. 'mpvnet-user.json'
 local properties = {pid=123, ['options/input-ipc-server']=''}
-local open_failure, key_failure
+local open_failure, key_failures = nil, {}
 local function eq(actual, expected)
     assert(actual == expected, 'expected '..tostring(expected)..', got '..tostring(actual))
 end
@@ -74,7 +74,7 @@ local mp = {
     commandv=function(...)
         local args={...}; commands[#commands+1]=args
         if args[1]=='keybind' then
-            if key_failure == args[2] then key_failure=nil; return nil end
+            if key_failures[1] == args[2] then table.remove(key_failures,1); return nil end
             actual_bindings[args[2]]=args[3]
         end
         return true
@@ -97,7 +97,10 @@ io.open=function(path,mode)
     if mode=='rb' then
         if files[path] == nil then return nil,'missing',2 end
         if open_failure=='read' and path==user_path then return nil,'denied',13 end
-        return {read=function(_,count) return files[path]:sub(1,count) end, close=function() return true end}
+        return {read=function(_,count)
+            local text=files[path]:sub(1,count)
+            if text~='' then return text end -- Lua 5.1 returns nil at EOF for a positive-length read.
+        end, close=function() return true end}
     end
     assert(mode=='wb'); assert(path:find('X:/temp/mpvnet-shortcuts-',1,true)==1,'write outside owned temp')
     if open_failure=='write' then return nil,'denied',13 end
@@ -413,6 +416,69 @@ function direct_default_bindings()
     for _,args in ipairs(commands) do assert(args[1]~='disable-section' and args[1]~='define-section') end
 end
 
+function unrelated_settings_changes_publish_without_rebinding()
+    -- Startup must still populate all managed default bindings.
+    eq(#commands,41)
+    local revision=state().revision
+    commands={}
+    update('{"schema":1,"settings":{"volume":60}}')
+    eq(#commands,0);assert(state().revision~=revision);eq(state().error,'')
+    eq(action(state(),'playback.pause').keys[1],'Space')
+    eq(actual_bindings.Space,'script-binding playback_feedback/space')
+    local snapshot=state()
+    for _=1,60 do timers[1]() end
+    eq(state(),snapshot);eq(#commands,0)
+    revision=state().revision
+    update('{"schema":1,"settings":{"volume":65}}')
+    eq(#commands,0);assert(state().revision~=revision)
+    -- A forced reload after a successful write still acknowledges the new
+    -- revision and receipt even when the resulting commands are identical.
+    revision=state().revision
+    local serial=state().save_serial
+    save('{}');succeed()
+    eq(#commands,0);assert(state().revision~=revision)
+    eq(state().save_serial,serial+1);eq(state().save_error,'')
+    assert(files[user_path]:find('"volume":65',1,true))
+end
+
+function recovery_of_an_invalid_or_conflicting_map_still_applies_valid_bindings()
+    local valid='{"schema":1,"shortcuts":{"playback.pause":["F2"]}}'
+    update(valid)
+    for _,invalid in ipairs({'broken',
+        '{"schema":1,"shortcuts":{"playback.pause":["Right"]}}'}) do
+        commands={}
+        update(invalid)
+        assert(state().error~='');eq(#commands,0)
+        eq(actual_bindings.F2,'script-binding playback_feedback/space')
+        update(valid)
+        eq(state().error,'');eq(state().repairable,false)
+        eq(#commands,42)
+        for _,args in ipairs(commands) do eq(args[1],'keybind') end
+        eq(actual_bindings.F2,'script-binding playback_feedback/space')
+    end
+end
+
+function startup_empty_json_stays_corrupt_until_file_is_removed()
+    eq(#commands,0);eq(state().error,'用户配置文件为空；未修改文件')
+    local count=#requests
+    save('{}')
+    eq(#requests,count);assert(state().save_error~='')
+    eq(files[user_path],'')
+    update(nil)
+    eq(state().error,'');eq(#commands,41)
+    save('{}')
+    local _,root=request()
+    eq(root.values.expected_exists.kind,'false')
+    eq(root.values.expected_text.value,'')
+end
+
+function empty_managed_input_does_not_apply_shortcut_defaults()
+    eq(state().error,'无法读取受管 input.conf，未应用用户快捷键')
+    eq(#commands,0);eq(#state().actions,0)
+    local snapshot=state()
+    timers[1]();eq(state(),snapshot);eq(#commands,0)
+end
+
 function release_changed_keys()
     commands={};update('{"schema":1,"shortcuts":{"playback.pause":["F2"]}}')
     local first_bind, released=nil,{}
@@ -423,14 +489,65 @@ function release_changed_keys()
         else error('unexpected command') end
     end
     assert(released.Space and released.F2);eq(released.Left,nil);eq(released.MBTN_LEFT,nil)
-    commands={};update('{"schema":1,"future":null,"shortcuts":{"playback.pause":["F2"]}}')
-    for _,args in ipairs(commands) do assert(args[1]~='no-osd','unchanged mapping must keep held keys') end
+    local revision=state().revision
+    commands={};update('{"schema":1,"settings":{"volume":70},"shortcuts":{"playback.pause":["F2"]}}')
+    eq(#commands,0);assert(state().revision~=revision)
+    eq(actual_bindings.F2,'script-binding playback_feedback/space')
+    eq(actual_bindings.Space,'ignore')
 end
 
 function binding_failure()
-    key_failure='F2';update('{"schema":1,"shortcuts":{"playback.pause":["F2"]}}')
+    key_failures={'F2'};update('{"schema":1,"shortcuts":{"playback.pause":["F2"]}}')
     assert(state().error~='');eq(action(state(),'playback.pause').keys[1],'Space')
     eq(actual_bindings.Space,'script-binding playback_feedback/space');eq(actual_bindings.F2,'ignore')
+    -- Even an otherwise unchanged valid map must retry a full apply after
+    -- a failed write, since restoration might not have succeeded either.
+    commands={}
+    update('{"schema":1,"settings":{"volume":50}}')
+    eq(#commands,41);eq(state().error,'')
+    for _,args in ipairs(commands) do eq(args[1],'keybind') end
+    eq(actual_bindings.Space,'script-binding playback_feedback/space')
+end
+
+function restore_orphaned_key_on_next_valid_map()
+    -- F2 was accepted before Space failed, then restoring F2 failed as well.
+    key_failures={'Space','F2'}
+    update('{"schema":1,"shortcuts":{"playback.pause":["F2"]}}')
+    eq(#key_failures,0);assert(state().error:find('未能恢复',1,true))
+    eq(action(state(),'playback.pause').keys[1],'Space')
+    eq(actual_bindings.F2,'script-binding playback_feedback/space')
+    commands={}
+    for _=1,60 do timers[1]() end
+    eq(#commands,0)
+    update('{"schema":1,"settings":{"volume":50}}')
+    eq(state().error,'');eq(actual_bindings.F2,'ignore')
+    eq(actual_bindings.Space,'script-binding playback_feedback/space')
+    eq(commands[1][2],'keyup');eq(commands[1][3],'F2')
+    commands={};update('{"schema":1,"settings":{"volume":60}}')
+    eq(#commands,0)
+end
+
+function reuse_orphaned_key_after_repeated_failures()
+    update('{"schema":1,"shortcuts":{"subtitle.copy":["F4"]}}')
+    local expected=action(state(),'subtitle.copy').command
+    key_failures={'Space','F2','F3'}
+    update('{"schema":1,"shortcuts":{"playback.pause":["F2","F3"]}}')
+    eq(#key_failures,0);eq(actual_bindings.F4,expected)
+    eq(action(state(),'subtitle.copy').keys[1],'F4')
+    key_failures={'F2','F2','F3'}
+    update('{"schema":1,"settings":{"volume":50}}')
+    eq(#key_failures,0);assert(state().error~='')
+    eq(actual_bindings.F3,'script-binding playback_feedback/space')
+    update('broken')
+    commands={}
+    update('{"schema":1,"shortcuts":{"subtitle.copy":["F2"]}}')
+    eq(state().error,'');eq(action(state(),'subtitle.copy').keys[1],'F2')
+    eq(actual_bindings.F2,expected);eq(actual_bindings.F3,'ignore');eq(actual_bindings.F4,'ignore')
+    local count=0
+    for _,args in ipairs(commands) do
+        if args[1]=='keybind' and args[2]=='F2' then count=count+1;eq(args[3],expected) end
+    end
+    eq(count,1)
 end
 
 function save_success()

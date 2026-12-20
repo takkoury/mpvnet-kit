@@ -217,7 +217,13 @@ EXE是以.NET Framework 4.7.2为目标的确定性WinExe，DPI manifest保留sys
 
 项目默认由受管配置文件提供。`mpvnet-user.json` 保存用户快捷键与常用设置覆盖，`script-opts/mpvnet-local.conf` 保存本机路径；两者都不属于安装器的受管文件集合。保存使用互斥锁、原内容比较和原子替换；Lua 保存成功后重新读取，其他实例约每秒检查同一文件。未知字段继续保留，损坏文件或不支持的 schema 保持原样。
 
+周期检查仍读取用户配置。设置控制器在两份文件的内容、存在状态、读取错误和字幕预览位置均未变化时跳过重复快照。显式刷新、保存回执和预览仍主动发布。发布失败时下轮重试。
+
+快捷键控制器独立维护生效映射和修订号。上一次成功且无配置错误时，若新计划的命令均未变化，只更新设置状态。真实改键先释放受影响的按键，再应用完整计划。失败时尝试恢复原映射，单独记录未恢复的键，在下次有效应用时一并处理，避免只在失败方案中出现的键被遗漏。
+
 JSON 请求校验、路径检查及原子写入由 [user-preferences-storage.cs](../config/helpers/user-preferences-storage.cs) 的 `UserPreferencesStorage` 提供，不依赖 WPF。快捷键原 `Save` 请求及 `{ok, error, conflict}` 回执保持。settings helper 额外请求 `return_written_text`，成功回执包含实际写入文本，回读时精确比对，避免把随后外部保存误认成本次结果。JSON 存储允许缺少域，但出现的 `shortcuts`、`settings` 必须为对象；字段校验由各自模型负责。
+
+设置和快捷键控制器与截图目录热读共用 [mpvnet-paths.lua](../config/script-modules/mpvnet-paths.lua) 的 `read_config`。限读 256 KiB，分别返回原文、是否存在及错误。删除最后一个路径覆盖后，零字节的 `mpvnet-local.conf` 仍是存在的有效配置，下一次截图使用默认目录。空的用户 JSON 仍按损坏处理。读写失败不能视为恢复默认。回执只在文件仍存在且回读原文匹配时关联本次写入的版本。
 
 本机路径整页请求先按原文解析值计算实际变更，只校验新写入的非空值；未改的UNC／空值行和未知行保留原字节。此规则不放宽配置目标或新路径的安全检查。窗口的IPC命令采集只在ValidateOnly模式分配，正常模式直接发送，避免预览续期累积测试数据。
 

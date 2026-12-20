@@ -1,10 +1,11 @@
 """Production settings/controller/feature code with an mpv and IO host double."""
 from pathlib import Path
 import json
+import tempfile
 import unittest
 
 from lua_runtime import load_lua51
-from support.lua_source import feedback_module
+from support.lua_source import feedback_module, paths_loader
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -91,6 +92,12 @@ class UserSettings(unittest.TestCase):
     def test_unreadable_picture_startup_does_not_adopt_later_repair(self):
         self.run_case('unreadable_picture_startup_does_not_adopt_later_repair')
 
+    def test_idle_poll_does_not_republish_and_keeps_live_and_explicit_updates(self):
+        self.run_case('idle_poll_keeps_explicit_refresh_and_live_subtitle_position')
+
+    def test_poll_publishes_file_changes_errors_and_retries_failed_snapshot(self):
+        self.run_case('polling_publishes_file_changes_errors_and_retries_failed_snapshot')
+
     def test_editor_refresh_reads_external_without_writing_or_changing_session(self):
         self.run_case('editor_refresh_reads_external_without_writing_or_changing_session')
 
@@ -126,6 +133,42 @@ class UserSettings(unittest.TestCase):
 
     def test_local_reader_matches_bom_semantics_and_freezes_program_paths_per_instance(self):
         self.run_case('local_reader_bom_and_new_task_frozen_program_paths')
+
+    def test_last_local_override_can_be_cleared_and_edited_again(self):
+        self.run_case('last_local_override_can_be_cleared_and_edited_again')
+
+    def test_local_read_failures_and_limits_preserve_state_and_block_saves(self):
+        self.run_case('local_reader_failures_and_limits_preserve_state_and_block_saves')
+
+    def test_empty_local_receipt_requires_existing_file_and_successful_read(self):
+        self.run_case('empty_local_receipt_needs_a_successful_read_of_the_existing_file')
+
+    def test_empty_json_is_corrupt_while_missing_json_is_writable(self):
+        self.run_case('empty_json_is_still_corrupt_and_missing_json_is_writable')
+
+    def test_native_lua_bounded_read_distinguishes_empty_missing_and_oversize(self):
+        with tempfile.TemporaryDirectory(prefix='mpvnet-path-reader-') as directory:
+            root = Path(directory)
+            (root / 'empty.conf').write_bytes(b'')
+            (root / 'limit.conf').write_bytes(b'#' * (256 * 1024))
+            (root / 'oversize.conf').write_bytes(b'#' * (256 * 1024 + 1))
+            source = 'local root = ' + json.dumps(root.as_posix(), ensure_ascii=False) + '\n'
+            source += 'local load_paths = ' + paths_loader() + '\n'
+            source += '''
+package.loaded['mp']={}
+package.loaded['mp.utils']={file_info=function() return nil end}
+package.loaded['mp.options']={read_options=function() end}
+local paths=load_paths()
+local raw,exists,err=paths.read_config(root..'/empty.conf')
+assert(raw=='' and exists==true and err==nil)
+raw,exists,err=paths.read_config(root..'/missing.conf')
+assert(raw=='' and exists==false and err==nil)
+raw,exists,err=paths.read_config(root..'/limit.conf')
+assert(raw==string.rep('#',256*1024) and exists==true and err==nil)
+raw,exists,err=paths.read_config(root..'/oversize.conf')
+assert(raw==nil and exists==nil and err~=nil)
+'''
+            self.lua.execute(source, name='mpvnet-paths/native-io')
 
     def test_newer_external_save_is_not_applied_as_the_current_windows_save(self):
         self.run_case('saved_success_with_newer_external_write_does_not_apply_foreign_value')

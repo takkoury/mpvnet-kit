@@ -27,19 +27,9 @@ local saving,saving_page,save_serial,save_page,save_error,save_ok,save_revision=
 local preview_serial,preview_error=0,''
 local action_serial,action_error=0,''
 local refresh_id=''
+local published_subtitle_position
 local owned={}
 local encode,decode=utils.format_json,utils.parse_json
-local function read(path)
-    local file,_,errno=io.open(path,'rb')
-    if not file then
-        if errno==2 and not utils.file_info(path) then return '',false end
-        return nil,nil,'无法读取配置；请检查文件权限'
-    end
-    local raw=file:read(model.max_bytes+1); local closed=file:close()
-    if not raw or not closed then return nil,nil,'读取配置失败' end
-    if #raw>model.max_bytes then return nil,nil,'配置文件超过 256 KiB 限制' end
-    return raw,true
-end
 local function defaults()
     local values={}
     for _,field in ipairs(model.fields) do values[field.id]=model.value_or(runtime[field.id] and runtime[field.id].default,field.default) end
@@ -70,19 +60,24 @@ local function publish()
             has_override=saved~='',effective=effective,status=saved==effective and 'effective' or 'pending-restart',
             apply_error='',default_source='自动选择',search_terms=id=='mpv_path' and '缩略图 进度条 预览 播放器 路径 mpv' or ''}
     end
-    mp.set_property_native('user-data/mpvnet/settings',{schema=1,editor_token=token,
+    local position=mp.get_property_number('sub-pos',100)
+    local ok=mp.set_property_native('user-data/mpvnet/settings',{schema=1,editor_token=token,
         open_page=open_page,open_serial=open_serial,
         editor_visible=editor_visible,editor_prepared=editor_prepared,refresh_id=refresh_id,revision=revision,paths_revision=paths_revision,error=error_text,
         paths_error=paths_error,saving=saving,saving_page=saving_page,save_serial=save_serial,
         save_page=save_page,save_error=save_error,save_ok=save_ok,save_revision=save_revision,
         fields=fields,pages=model.pages,actions=model.actions,action_serial=action_serial,action_error=action_error,
         preview_serial=preview_serial,preview_error=preview_error,
-        preview_subtitle_position=mp.get_property_number('sub-pos',100)})
+        preview_subtitle_position=position})
+    -- A failed publication must still be retried on the next poll.
+    published_subtitle_position=ok and position or nil
 end
-local function reload(force)
+local function reload(force,polling)
     if closing then return end
-    local raw,exists,err=read(settings_path)
+    local changed=false
+    local raw,exists,err=paths.read_config(settings_path)
     if force==true or force=='settings' or raw~=observed_raw or exists~=observed_exists or err~=observed_error then
+        changed=true
         observed_raw,observed_exists,observed_error=raw,exists,err
         revision_number=revision_number+1;revision=instance..':'..revision_number
         local parsed
@@ -98,15 +93,20 @@ local function reload(force)
                 {schema=1,revision=revision,values=parsed and parsed.values or nil,startup=startup_snapshot})
         end
     end
-    raw,exists,err=read(local_path)
+    raw,exists,err=paths.read_config(local_path)
     if force==true or force=='paths' or raw~=local_raw or exists~=local_exists or err~=local_error then
+        changed=true
         local_raw,local_exists,local_error=raw,exists,err
         local_number=local_number+1;paths_revision=instance..':paths:'..local_number
         local parsed
         if not err then parsed,err=paths.parse_local(raw) end
         paths_error=err or '';if parsed then local_values=parsed end
     end
-    publish()
+    -- Active requests must still acknowledge the current snapshot. The live
+    -- subtitle preview position can also change without a configuration revision.
+    if not polling or changed or published_subtitle_position~=mp.get_property_number('sub-pos',100) then
+        publish()
+    end
 end
 local function remove_owned(path)
     if path and owned[path] then os.remove(path);owned[path]=nil end
@@ -209,7 +209,9 @@ local function save(received,expected,page,proposed)
         end
         reload(false)
         local written_text=type(response.written_text)=='string' and response.written_text or expected_written
-        local ours=written_text~=nil and (page=='paths' and local_raw or observed_raw)==written_text
+        local readback,readback_exists=observed_raw,observed_exists
+        if page=='paths' then readback,readback_exists=local_raw,local_exists end
+        local ours=written_text~=nil and readback_exists==true and readback==written_text
         local written=ours and (page=='paths' and paths_revision or revision) or ''
         if page~='paths' and document and ours and current(received) then
             for _,field in ipairs(model.fields) do
@@ -382,4 +384,4 @@ mp.register_event('shutdown',function()
 end)
 reload(true)
 schedule_prewarm()
-mp.add_periodic_timer(1,function() if not saving then reload(false) end end)
+mp.add_periodic_timer(1,function() if not saving then reload(false,true) end end)

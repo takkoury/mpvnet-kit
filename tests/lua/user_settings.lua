@@ -11,6 +11,7 @@ local files,requests,removed={},{},{}
 local config='X:/config/'
 local user_path,local_path=config..'mpvnet-user.json',config..'script-opts/mpvnet-local.conf'
 local read_failure,write_failure=false,false
+local local_read_failure
 local function eq(a,b) assert(a==b,'expected '..tostring(b)..', got '..tostring(a)) end
 local writer_text
 local function decode(text)
@@ -40,8 +41,18 @@ local utils={parse_json=decode,format_json=encode,join_path=function(a,b) return
 io.open=function(path,mode)
     if mode=='rb' then
         if read_failure and path==user_path then return nil,'denied',13 end
+        local failure=path==local_path and local_read_failure
+        if failure=='open' then return nil,'denied',13 end
+        if failure=='missing-existing' then return nil,'not found',2 end
         if files[path]==nil then return nil,'missing',2 end
-        return {read=function(_,count) return files[path]:sub(1,count) end,close=function() return true end}
+        return {read=function(_,count)
+            if failure=='read' then return nil,'I/O error',5 end
+            local text=files[path]:sub(1,count)
+            if text~='' then return text end -- A positive-length read at EOF returns nil in Lua 5.1.
+        end,close=function()
+            if failure=='close' then return nil,'I/O error',5 end
+            return true
+        end}
     end
     eq(mode,'wb');assert(path:find('X:/temp/mpvnet-settings-',1,true)==1)
     if write_failure then return nil,'denied',13 end
@@ -71,7 +82,8 @@ local function instance(pid,order,startup_options)
             name=option
         end
         if host.fail and name=='sub-scale' or host.fail_audio and (name=='volume' or name=='mute')
-            or host.fail_ipc and name=='options/input-ipc-server' then return nil end
+            or host.fail_ipc and name=='options/input-ipc-server'
+            or host.fail_settings_snapshot and name=='user-data/mpvnet/settings' then return nil end
         if host.float and name=='sub-scale' then value=math.floor(value*8388608+0.5)/8388608 end
         host.properties[name]=value
         for _,callback in ipairs(host.observers[name] or {}) do
@@ -226,6 +238,95 @@ local function writer(result,job)
 end
 local function save(host,page,value)
     host.send('save',host.state().editor_token,page=='paths' and host.state().paths_revision or host.state().revision,page,value)
+end
+
+local function settings_publications(host)
+    local count=0
+    for _,write in ipairs(host.writes) do
+        if write[1]=='user-data/mpvnet/settings' then count=count+1 end
+    end
+    return count
+end
+local function poll_unchanged(host)
+    local before=settings_publications(host)
+    local snapshot=host.state()
+    for _=1,60 do host.poll() end
+    eq(settings_publications(host),before)
+    eq(host.state(),snapshot)
+end
+
+function idle_poll_keeps_explicit_refresh_and_live_subtitle_position()
+    local host=instance(120)
+    assert(settings_publications(host)>0)
+    poll_unchanged(host)
+    local token=host.open()
+    poll_unchanged(host)
+
+    local before=settings_publications(host)
+    local revision=host.state().revision
+    host.send('editor-refresh',token,'refresh-1')
+    eq(settings_publications(host),before+1)
+    eq(host.state().refresh_id,'refresh-1')
+    eq(host.state().revision,revision)
+    host.send('editor-ready',token)
+    eq(settings_publications(host),before+2)
+
+    -- The preview position is queried directly by the controller, independent
+    -- of runtime-owner notifications from the subtitle controls.
+    host.properties['sub-pos']=72
+    host.poll()
+    eq(settings_publications(host),before+3)
+    eq(host.state().preview_subtitle_position,72)
+    eq(host.state().revision,revision)
+    poll_unchanged(host)
+
+    local serial=host.state().preview_serial
+    host.send('preview',token,'sub-scale','1.5')
+    eq(host.state().preview_serial,serial+1)
+    eq(host.field('sub-scale').effective,1.5)
+    poll_unchanged(host)
+end
+
+function polling_publishes_file_changes_errors_and_retries_failed_snapshot()
+    local host=instance(121)
+    local settings_revision,path_revision=host.state().revision,host.state().paths_revision
+    files[user_path]='{"schema":1,"settings":{"sub-scale":2}}'
+    host.poll()
+    assert(host.state().revision~=settings_revision)
+    eq(host.state().paths_revision,path_revision)
+    eq(host.field('sub-scale').saved,2)
+    poll_unchanged(host)
+
+    -- A raw-byte change still advances the CAS revision, even if every field
+    -- resolves to the same value.
+    settings_revision=host.state().revision
+    files[user_path]='{ "schema":1,"settings":{"sub-scale":2} }'
+    host.poll();assert(host.state().revision~=settings_revision)
+    eq(host.field('sub-scale').saved,2)
+
+    settings_revision=host.state().revision
+    files[local_path]='capture_root=X:/exports'
+    host.poll()
+    eq(host.state().revision,settings_revision)
+    assert(host.state().paths_revision~=path_revision)
+    eq(host.field('capture_root').saved,'X:/exports')
+    poll_unchanged(host)
+
+    files[user_path]='broken'
+    host.poll();assert(host.state().error~='')
+    poll_unchanged(host)
+    files[user_path]='{"schema":1,"settings":{"sub-scale":2}}'
+    host.poll();eq(host.state().error,'')
+    poll_unchanged(host)
+
+    local snapshot=host.state()
+    host.fail_settings_snapshot=true
+    files[local_path]='capture_root=X:/other'
+    host.poll();eq(host.state(),snapshot)
+    host.fail_settings_snapshot=false
+    host.poll();eq(host.field('capture_root').saved,'X:/other')
+    assert(host.state().paths_revision~=snapshot.paths_revision)
+    poll_unchanged(host)
 end
 
 function shortcut_entry_lifecycle()
@@ -520,6 +621,83 @@ function local_reader_bom_and_new_task_frozen_program_paths()
     eq(task.capture_root,'X:/old');eq(next_task.capture_root,'X:/new');eq(next_task.ffmpeg_path,'X:/old.exe')
     files[local_path]=nil
     eq(host.paths.capture_payload({}).capture_root,nil)
+end
+function last_local_override_can_be_cleared_and_edited_again()
+    files[local_path]='capture_root=X:/old\r\n'
+    local host=instance(112);host.open()
+    local task=host.paths.capture_payload({})
+    local old_revision=host.state().paths_revision
+    save(host,'paths','{"capture_root":""}');local cleared=writer('writer-ok')
+    eq(cleared.values.expected_exists.kind,'true');eq(cleared.values.expected_text.value,'capture_root=X:/old\r\n')
+    eq(files[local_path],'');eq(host.state().paths_error,'');eq(host.state().save_error,'')
+    eq(host.state().save_ok,true);eq(host.state().save_revision,host.state().paths_revision)
+    assert(host.state().paths_revision~=old_revision)
+    eq(host.field('capture_root').saved,'');eq(host.field('capture_root').has_override,false)
+    eq(host.field('capture_root').status,'effective')
+    eq(host.paths.capture_payload({}).capture_root,nil);eq(task.capture_root,'X:/old')
+    local restarted=instance(113);restarted.open()
+    eq(restarted.field('capture_root').saved,'');eq(restarted.state().paths_error,'')
+    eq(restarted.paths.capture_payload({}).capture_root,nil)
+    old_revision=host.state().paths_revision
+    save(host,'paths','{"capture_root":"X:/new"}');local edited=writer('writer-ok')
+    eq(edited.values.expected_exists.kind,'true');eq(edited.values.expected_text.value,'')
+    eq(host.state().save_error,'');eq(host.state().save_ok,true)
+    eq(host.field('capture_root').saved,'X:/new');eq(host.paths.capture_payload({}).capture_root,'X:/new')
+    eq(restarted.paths.capture_payload({}).capture_root,'X:/new')
+    restarted.poll();eq(restarted.field('capture_root').saved,'X:/new')
+    local count=#requests
+    host.send('save',host.state().editor_token,old_revision,'paths','{"capture_root":"X:/stale"}')
+    eq(host.state().save_ok,false);eq(#requests,count)
+    eq(files[local_path],'capture_root=X:/new')
+end
+function local_reader_failures_and_limits_preserve_state_and_block_saves()
+    local original='capture_root=X:/old\r\n# keep\nfuture=value'
+    files[local_path]=original
+    local host=instance(114);host.open()
+    local count=#requests
+    for _,failure in ipairs({'open','missing-existing','read','close','oversize','duplicate'}) do
+        if failure=='oversize' then files[local_path]=string.rep('x',256*1024+1)
+        elseif failure=='duplicate' then files[local_path]='capture_root=X:/one\ncapture_root=X:/two'
+        else local_read_failure=failure;files[local_path]=original end
+        if failure=='close' then files[local_path]='' end
+        local before=files[local_path]
+        host.poll()
+        assert(host.state().paths_error~='')
+        eq(host.field('capture_root').saved,'X:/old');eq(host.paths.capture_payload({}).capture_root,'X:/old')
+        save(host,'paths','{"capture_root":""}')
+        eq(host.state().save_ok,false);eq(#requests,count);eq(files[local_path],before)
+        local_read_failure=nil
+    end
+    files[local_path]='#'..string.rep('x',256*1024-1);host.poll()
+    eq(host.state().paths_error,'');eq(host.field('capture_root').saved,'')
+    eq(host.paths.capture_payload({}).capture_root,nil)
+end
+function empty_local_receipt_needs_a_successful_read_of_the_existing_file()
+    for _,failure in ipairs({'removed','read'}) do
+        files[local_path]='capture_root=X:/old\n'
+        local host=instance(115);host.open()
+        save(host,'paths','{"capture_root":""}')
+        local job=requests[#requests]
+        writer_text='';files[local_path]=''
+        if failure=='removed' then files[local_path]=nil else local_read_failure='read' end
+        job.callback(true,{status=0,stdout='writer-with-text'})
+        eq(host.state().save_ok,true);eq(host.state().save_revision,'')
+        if failure=='read' then assert(host.state().save_error~='') end
+        local_read_failure=nil
+    end
+end
+function empty_json_is_still_corrupt_and_missing_json_is_writable()
+    files[user_path]=''
+    local host=instance(116);host.open()
+    eq(host.state().error,'用户配置文件为空；未修改文件')
+    assert(not host.properties['user-data/mpvnet/settings-values'].startup.available)
+    local count=#requests
+    save(host,'subtitles','{"sub-scale":2}')
+    eq(host.state().save_ok,false);eq(#requests,count);eq(files[user_path],'')
+    files[user_path]=nil;host.poll();eq(host.state().error,'')
+    save(host,'subtitles','{"sub-scale":2}');local created=writer('writer-ok')
+    eq(created.values.expected_exists.kind,'false');eq(created.values.expected_text.value,'')
+    eq(host.state().save_ok,true)
 end
 function saved_success_with_newer_external_write_does_not_apply_foreign_value()
     local host=instance(11);host.open()

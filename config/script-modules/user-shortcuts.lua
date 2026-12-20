@@ -564,13 +564,15 @@ function M.prepare(catalog, document, proposed, decode, encode, reset)
     return raw, effective
 end
 
-function M.plan(catalog, previous, next_mapping)
+function M.plan(catalog, previous, next_mapping, unrestored)
     local result, final = {}, {}
     -- Restore retired custom keys from the actual managed baseline, then derive
     -- the final default-section mapping. Local forced sections stay above it.
-    if previous then
-        for key in pairs(previous.by_key) do final[key] = catalog.baseline[key] or 'ignore' end
+    local function restore_baseline(keys)
+        for key in pairs(keys) do final[key] = catalog.baseline[key] or 'ignore' end
     end
+    if previous then restore_baseline(previous.by_key) end
+    if unrestored then restore_baseline(unrestored) end
     for _, action in ipairs(catalog.actions) do
         for _, key in ipairs(action.default_keys) do final[key] = 'ignore' end
     end

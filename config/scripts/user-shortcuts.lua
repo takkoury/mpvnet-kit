@@ -12,6 +12,8 @@ local token = string.format('%.0f-%.0f', mp.get_property_number('pid', 0), mp.ge
 local sequence, revision_number, save_serial = 0, 0, 0
 local revision, observed_raw, observed_exists, observed_error = '', nil, nil, nil
 local document, effective, catalog
+local bindings_applied = false
+local unrestored = {}
 local repairable, editable_actions = false, nil
 local error_text, save_error = '', ''
 local saving, editor_visible, closing = false, false, false
@@ -20,19 +22,6 @@ local owned = {}
 
 local function encode(value) return utils.format_json(value) end
 local function decode(value) return utils.parse_json(value) end
-local function read(path)
-    local file, _, errno = io.open(path, 'rb')
-    if not file then
-        if errno == 2 and not utils.file_info(path) then return '', false end
-        return nil, nil, '无法读取用户配置；请检查文件权限'
-    end
-    local raw = file:read(model.max_bytes + 1)
-    local closed = file:close()
-    if not raw or not closed then return nil, nil, '读取用户配置失败' end
-    if #raw > model.max_bytes then return nil, nil, '配置文件超过 256 KiB 限制' end
-    return raw, true
-end
-
 local function publish()
     local state = effective or {actions={}, forward_keys={}, opening_keys={}}
     mp.set_property_native('user-data/mpvnet/shortcuts', {
@@ -45,21 +34,34 @@ end
 
 local function apply(mapping)
     local previous = effective
-    local plan = model.plan(catalog, previous, mapping)
+    local plan = model.plan(catalog, previous, mapping, unrestored)
+    local needs_bind = not bindings_applied or error_text ~= ''
     -- A held key must finish its old action before its command changes. Release
     -- only changed keys, so edits to unrelated fields cannot stop seeking.
     for _, item in ipairs(plan) do
         local old = previous and previous.by_key[item.key]
-        if (old and old.command or 'ignore') ~= item.command then mp.commandv('no-osd', 'keyup', item.key) end
-    end
-    for _, item in ipairs(plan) do
-        if not mp.commandv('keybind', item.key, item.command) then
-            -- Command failures are rare, but must not leave a partly changed map.
-            if previous then
-                for _, old in ipairs(model.plan(catalog, mapping, previous)) do mp.commandv('keybind', old.key, old.command) end
-            end
-            return nil, '播放器拒绝了快捷键映射；已尝试恢复原绑定'
+        if unrestored[item.key] or (old and old.command or 'ignore') ~= item.command then
+            needs_bind = true
+            mp.commandv('no-osd', 'keyup', item.key)
         end
+    end
+    if needs_bind then
+        for _, item in ipairs(plan) do
+            if not mp.commandv('keybind', item.key, item.command) then
+                -- A rejected rollback may leave a new key active even though
+                -- neither the last good map nor the next one mentions it.
+                bindings_applied = false
+                local restore = model.plan(catalog, mapping, previous, unrestored)
+                unrestored = {}
+                for _, old in ipairs(restore) do
+                    if not mp.commandv('keybind', old.key, old.command) then unrestored[old.key] = true end
+                end
+                if next(unrestored) then return nil, '播放器拒绝了快捷键映射，部分原绑定未能恢复' end
+                return nil, '播放器拒绝了快捷键映射，已恢复原绑定'
+            end
+        end
+        bindings_applied = true
+        unrestored = {}
     end
     effective = mapping
     return true
@@ -67,7 +69,7 @@ end
 
 local function reload(force)
     if closing or not catalog then return end
-    local raw, exists, read_error = read(settings_path)
+    local raw, exists, read_error = paths.read_config(settings_path)
     if not force and raw == observed_raw and exists == observed_exists and read_error == observed_error then return end
     observed_raw, observed_exists, observed_error = raw, exists, read_error
     revision_number = revision_number + 1; revision = token .. ':' .. tostring(revision_number)
@@ -184,8 +186,8 @@ mp.register_event('shutdown', function()
     for path in pairs(owned) do remove_owned(path) end
 end)
 
-local input, exists = read(input_path)
-if input and exists then
+local input, exists = paths.read_config(input_path)
+if input and input ~= '' and exists then
     catalog = model.catalog(input)
     effective = model.resolve(catalog, model.document('', decode))
     reload(true)
