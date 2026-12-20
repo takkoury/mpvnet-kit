@@ -1,46 +1,15 @@
 """Exercise actual default geometry, overflow pages and mouse dispatch in Lua 5.1."""
-import json
-from pathlib import Path
 import unittest
 
 from lua_runtime import load_lua51
-
-from support.lua_source import typed_configuration
-from support.lua_sections import LuaSections
-
-ROOT = Path(__file__).resolve().parents[1]
-MODERNZ = ROOT / 'config/scripts/modernz.lua'
+from support.modernz import MODERNZ, modernz_fixture
 
 
 class ResponsiveOsc(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.lua = load_lua51()
-        source = LuaSections(MODERNZ.read_text(encoding='utf-8'))
-        init = LuaSections(source.block('local function osc_init()'))
-        prelude, cases = (ROOT / 'tests/lua/responsive_osc.lua').read_text(encoding='utf-8').split(
-            '-- SOURCE FUNCTIONS ARE INSERTED HERE\n', 1)
-        cls.source = '\n'.join([
-            source.block('local user_opts = {', '}'), typed_configuration(ROOT / 'config/script-opts/modernz.conf'), prelude,
-            source.block('local language = {', '}'), 'local locale = language.default',
-            source.block('local function ass_draw_rr_h_cw('),
-            source.block('local function scale_value('),
-            source.through_block('local function get_time_codes_width()', 'local function get_slider_value('),
-            source.through_block('local function mult_alpha(', 'local function ass_append_alpha('),
-            source.block('local function set_volume('),
-            source.through_block('close_popover = function()', 'local function render_enhancement_footer('),
-            source.through_block('local function new_element(', 'function responsive_osc.setup_more()'),
-            source.through_block('local function setup_local_popovers()', 'local function update_popover()'),
-            source.through_block('local layouts = {}', 'layouts["default"] = function'),
-            source.block('local function prepare_elements()'),
-            source.through_block('local function bind_buttons(', 'local function control_tooltip('),
-            'local function build_volume_sources()\nlocal ne\n'
-            + init.through_line('    ne = new_element("vol_ctrl",', '    bind_buttons("volumebar")') + '\nend',
-            source.through_block('local function reset_timeout()', 'local function process_event('),
-            source.block('local function request_init_resize()'),
-            source.block('observe_cached("speed", function()', 'end)'),
-            cases,
-        ])
+        cls.source = modernz_fixture('responsive_osc', configured=True)
 
     def run_case(self, case):
         self.lua.execute(self.source + '\n' + case + '()', name='responsive/' + case)
@@ -83,6 +52,9 @@ class ResponsiveOsc(unittest.TestCase):
 
     def test_volume_slider_keeps_arbitrary_values_and_drag(self):
         self.run_case('volume_slider')
+
+    def test_registered_mouse_sections_reach_the_volume_button(self):
+        self.run_case('registered_volume_inputs')
 
     def test_volume_popup_drag_matches_visible_rail_and_wider_hit_area(self):
         self.run_case('volume_popup_drag')

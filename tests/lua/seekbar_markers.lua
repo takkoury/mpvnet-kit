@@ -1,12 +1,12 @@
--- mpv, font measurement and ASS emission are host doubles; all marker/preview
--- functions and the complete render_elements path are taken from ModernZ.
-local state = {duration = 100, capture = {}, osc_visible = true, mouse_in_window = true,
-    mouse_down_counter = 0, chapter_list = {}, local_popovers = {}, tick_last_time = 0}
-local osc_param = {playresx = 1020, playresy = 720}
-local osc_styles = {tooltip = "{\\fs14\\1c&HFFFFFF&}", tooltip_box = "", thumbnail = ""}
-local elements, properties, observers, commands = {}, {}, {}, {}
-local hover_effects, thumbfast = {}, {disabled = true, available = false}
-local mouse_x, mouse_y, timers, footer_calls = -100, -100, 0, 0
+-- Only the host and font metrics are doubled. The complete render path, including
+-- the chapter and marker rows, runs for the synthetic slider below.
+local new_ass = assdraw.ass_new
+local mouse_x, mouse_y = -100, -100
+local properties, commands = host.properties, host.commands
+osc_param.playresx, osc_param.playresy = 1020, 720
+state.osc_visible, state.mouse_in_window = true, true
+mp.get_mouse_pos = function() return mouse_x, mouse_y end
+estimate_text_width = function(text) return text and #text * 7 or 0 end
 local function eq(actual, expected, label)
     assert(actual == expected, (label or "value") .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual))
 end
@@ -16,44 +16,6 @@ end
 local function copy(value)
     local result = {}; for k, v in pairs(value) do result[k] = v end; return result
 end
-local mp = {
-    get_property_number = function(name, default)
-        if name == "osd-width" then return osc_param.playresx end
-        return properties[name] or default
-    end,
-    commandv = function(...) commands[#commands + 1] = {...} end,
-    observe_property = function(name, kind, callback) observers[name] = {kind = kind, callback = callback} end,
-    get_time = function() return 1 end,
-    add_timeout = function(_, callback)
-        timers = timers + 1
-        return {is_enabled = function(self) return self.enabled end,
-            resume = function(self) self.enabled = true end, callback = callback}
-    end,
-}
-local function get_virt_mouse_pos() return mouse_x, mouse_y end
-local function get_virt_scale_factor() return 1, 1 end
-local function estimate_text_width(text) return text and #text * 7 or 0 end
-local function chapter_preview_text(text) return text, #text * 7 end
-local function render_enhancement_footer() footer_calls = footer_calls + 1 end
-local function osc_color_convert(color) return color:sub(6, 7) .. color:sub(4, 5) .. color:sub(2, 3) end
-
--- Record emitted geometry/styles without replacing any product drawing logic.
-local function new_ass()
-    local result = {ops = {}}
-    function result:append(text) self.ops[#self.ops + 1] = {kind = "append", text = text} end
-    function result:new_event() self.ops[#self.ops + 1] = {kind = "event"} end
-    function result:merge(other) for _, op in ipairs(other.ops) do self.ops[#self.ops + 1] = op end end
-    for _, name in ipairs({"pos", "an", "draw_start", "draw_stop", "rect_cw", "rect_ccw", "round_rect_cw", "move_to", "line_to"}) do
-        result[name] = function(self, ...)
-            self.ops[#self.ops + 1] = {kind = name, args = {...}}
-        end
-    end
-    return result
-end
-local assdraw = {ass_new = new_ass}
-
--- SOURCE FUNCTIONS ARE INSERTED HERE
-
 local blue, amber = "BB8712", "50B4E6"
 local function inspect(ass)
     local result, events, event = {}, {}, {}
@@ -111,7 +73,11 @@ local function fixture(width)
     state.mouse_down_counter, state.tick_last_time = 0, 0
     user_opts.layout, user_opts.ab_loop_color, user_opts.clip_marker_color = "default", "#1287bb", "#E6B450"
     properties, commands, mouse_x, mouse_y = {}, {}, -100, -100
+    host.properties, host.commands = properties, commands
     local w = width or 1000
+    osc_param.playresx = w + 20
+    state.osd_dimensions = {w = w + 20, h = osc_param.playresy}
+    properties["osd-width"] = w + 20
     local element = {name = "seekbar", type = "slider", enabled = true, state = {}, eventresponder = {},
         style_ass = new_ass(), static_ass = new_ass(), hitbox = {x1 = 10, y1 = 600, x2 = 10 + w, y2 = 618},
         layout = {geometry = {x = 10 + w / 2, y = 609, an = 5, w = w, h = 18}, alpha = {0, 255, 255, 255},
@@ -293,15 +259,16 @@ function fade_and_context()
 end
 
 function paused_observers()
-    fixture(); state.pause, timers = true, 0
+    fixture(); state.pause = true
+    local before = #host.timeouts
     for _, name in ipairs({"ab-loop-a", "ab-loop-b"}) do
-        local observer = assert(observers[name], name .. " observer")
-        eq(observer.kind, "number")
+        local observer = assert(host.observers[name], name .. " observer")
+        eq(host.kinds[name], "number")
         state.tick_timer = nil
-        observer.callback(name, 20)
+        observer(name, 20)
         assert(state.tick_timer and state.tick_timer:is_enabled(), "paused marker change requests redraw")
     end
-    eq(timers, 2)
+    eq(#host.timeouts - before, 2)
 end
 
 function normal_seekbar_only()
@@ -354,7 +321,6 @@ end
 function narrow_hover()
     for _, width in ipairs({60, 100, 150, 240, 500}) do
         local element = fixture(width - 20)
-        osc_param.playresx = width
         properties["ab-loop-a"], properties["ab-loop-b"] = 20, 20.1
         hover(element, 20, 3)
         local label = seekbar_markers.tooltip(element, seekbar_markers.collect(element))
@@ -371,5 +337,4 @@ function narrow_hover()
                 "fitted hover background respects right margin")
         end
     end
-    osc_param.playresx = 1020
 end

@@ -1,28 +1,19 @@
-local user_opts = {layout = 'default', tooltip_font_size = 14, tooltip_hints = true,
-    thumbnail_box_color = '#111111', seek_handle_size = 0, minmousemove = 0}
-local osc_param = {playresx = 1280, playresy = 720, areas = {input = {}}}
-local osc_styles = {tooltip = '{\\fs14}', tooltip_box = '', time = '', element_hover = ''}
-local state = {enhancement = {}, mouse_in_window = true, osc_visible = true, popover_hover_ready = true}
-local elements, observers, commands, areas, bindings, close_popover = {}, {}, {}, {}, {}, nil
+local observers, commands, areas = host.observers, host.commands, host.areas
 local mouse_x, mouse_y, ticks = 0, 0, 0
-local function get_virt_mouse_pos() return mouse_x, mouse_y end
-local function estimate_text_width(text)
+osc_param.playresx, osc_param.playresy, osc_param.areas.input = 1280, 720, {}
+state.title_bar, user_opts.layout, user_opts.minmousemove = true, 'default', 0
+mp.get_mouse_pos = function() return mouse_x, mouse_y end
+estimate_text_width = function(text)
     local narrow = select(2, text:gsub("[\1-\127\194-\223][\128-\191]*", ""))
     local wide = select(2, text:gsub("[\224-\244][\128-\191]*", ""))
     return narrow * 7 + wide * 14
 end
-local function request_tick() ticks = ticks + 1 end
-local function set_virt_mouse_area(x1, y1, x2, y2, name) areas[name] = {x1, y1, x2, y2} end
-local function window_controls_enabled() return false end
-local function show_osc() end
-local mp = {
-    commandv = function(...) commands[#commands + 1] = {...} end,
-    observe_property = function(name, _, callback) observers[name] = callback end,
-    get_time = function() return 1 end,
-    add_forced_key_binding = function(_, name, callback) bindings[name] = callback end,
-    remove_key_binding = function(name) bindings[name] = nil end,
-}
-local assdraw = {ass_new = function()
+local original_tick = request_tick
+request_tick = function()
+    ticks = ticks + 1
+    original_tick()
+end
+assdraw.ass_new = function()
     return setmetatable({text = {}, positions = {}, alignments = {}, rectangles = {}, shapes = {}}, {__index = function(_, key)
         if key == 'pos' then return function(self, x, y) self.positions[#self.positions+1] = {x,y} end end
         if key == 'an' then return function(self, value) self.alignments[#self.alignments+1] = value end end
@@ -31,15 +22,14 @@ local assdraw = {ass_new = function()
         if key == 'round_rect_cw' then return function(self, ...) self.shapes[#self.shapes+1] = {...} end end
         return function() end
     end})
-end}
-
--- SOURCE FUNCTIONS ARE INSERTED HERE
+end
 
 local function eq(actual, expected, label)
     assert(actual == expected, (label or 'value') .. ': expected ' .. tostring(expected) .. ', got ' .. tostring(actual))
 end
 local function has(text, needle) assert(text:find(needle, 1, true), 'missing: ' .. needle .. '\n' .. text) end
 local function fixture(value, bottom_space)
+    state.osd_dimensions = {w = osc_param.playresx, h = osc_param.playresy}
     elements = {}; state.enhancement = value
     state.active_element, state.popover, state.animation = nil, nil, nil
     state.mouse_in_window, state.osc_visible, state.popover_hover_ready = true, true, true

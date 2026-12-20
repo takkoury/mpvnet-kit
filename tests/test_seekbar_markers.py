@@ -1,36 +1,15 @@
 """Execute ModernZ's actual marker rendering, hover path, and paused refresh."""
-from pathlib import Path
 import unittest
 
 from lua_runtime import load_lua51
-
-
-from support.lua_sections import LuaSections
-
-ROOT = Path(__file__).resolve().parents[1]
-MODERNZ = ROOT / 'config/scripts/modernz.lua'
+from support.modernz import MODERNZ, modernz_fixture
 
 
 class SeekbarMarkers(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.lua = load_lua51()
-        source = LuaSections(MODERNZ.read_text(encoding='utf-8'))
-        fixture = (ROOT / 'tests/lua/seekbar_markers.lua').read_text(encoding='utf-8')
-        prelude, cases = fixture.split('-- SOURCE FUNCTIONS ARE INSERTED HERE\n', 1)
-        cls.source = '\n'.join([
-            source.block('local user_opts = {', '}'), prelude,
-            source.block('local function scale_value('),
-            source.through_block('local function get_element_hitbox(', 'local function mult_alpha('),
-            source.through_block('local function ass_append_alpha(', 'local function ass_draw_cir_cw('),
-            source.block('local function get_chapter('),
-            source.through_block('local function get_seekbar_handle_pos(', 'local function render_elements('),
-            source.block('format_time = function('),
-            'local tick = function() end\nlocal tick_delay = 0.03',
-            source.block('local function request_tick()'),
-            source.through_line('mp.observe_property("ab-loop-a"', 'mp.observe_property("ab-loop-b"'),
-            cases,
-        ])
+        cls.source = modernz_fixture('seekbar_markers')
 
     def run_case(self, case):
         self.lua.execute(self.source + '\n' + case + '()', name='seekbar/' + case)

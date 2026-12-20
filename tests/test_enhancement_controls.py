@@ -3,14 +3,11 @@ from pathlib import Path
 import unittest
 
 from lua_runtime import load_lua51
-
-
 from support.lua_source import feedback_module
-from support.lua_sections import LuaSections
+from support.modernz import MODERNZ, modernz_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'config/scripts/enhancement-controls.lua'
-MODERNZ = ROOT / 'config/scripts/modernz.lua'
 
 
 class EnhancementControls(unittest.TestCase):
@@ -71,26 +68,7 @@ class ModernzEnhancementFooter(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.lua = load_lua51()
-        source = LuaSections(MODERNZ.read_text(encoding='utf-8'))
-        prelude, cases = (ROOT / 'tests/lua/modernz_enhancement.lua').read_text(encoding='utf-8').split(
-            '-- SOURCE FUNCTIONS ARE INSERTED HERE\n', 1)
-        cls.source = '\n'.join([
-            prelude,
-            source.block('local function osc_color_convert('),
-            source.block('local function ass_draw_rr_h_cw('),
-            source.through_block('local function mult_alpha(', 'local function ass_append_alpha('),
-            source.through_block('local function get_hitbox_coords(', 'local function limit_range('),
-            source.through_block('close_popover = function()', 'local function set_popover('),
-            source.through_block('local function enhancement_ready(', 'local function render_enhancement_footer('),
-            source.through_block('local function new_element(', 'function responsive_osc.setup_more()'),
-            source.block('local function setup_local_popovers()'),
-            source.block('local function prepare_elements()'),
-            source.block('local function update_popover()'),
-            source.through_block('local function reset_timeout()', 'local function process_event('),
-            source.through_block('mp.observe_property("user-data/mpvnet/enhancement"',
-                                 'mp.observe_property("user-data/mpvnet/web-resume-available"', 'end)'),
-            cases,
-        ])
+        cls.source = modernz_fixture('modernz_enhancement')
 
     def run_case(self, case):
         self.lua.execute(self.source + '\n' + case + '()', name='modernz-enhancement/' + case)

@@ -1,41 +1,15 @@
 """Execute real control construction, configured commands and tooltip placement."""
-from pathlib import Path
 import unittest
 
 from lua_runtime import load_lua51
-
-from support.lua_source import feedback_module, typed_configuration
-from support.lua_sections import LuaSections
-
-ROOT = Path(__file__).resolve().parents[1]
-MODERNZ = ROOT / 'config/scripts/modernz.lua'
+from support.modernz import modernz_fixture
 
 
 class ControlTooltips(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.lua = load_lua51()
-        source = LuaSections(MODERNZ.read_text(encoding='utf-8'))
-        init = LuaSections(source.block('local function osc_init()'))
-        render = LuaSections(source.block('local function render_elements('))
-        prelude, cases = (ROOT / 'tests/lua/control_tooltips.lua').read_text(encoding='utf-8').split(
-            '-- SOURCE FUNCTIONS ARE INSERTED HERE\n', 1)
-        cls.source = '\n'.join([
-            source.block('local user_opts = {', '}'), typed_configuration(ROOT / 'config/script-opts/modernz.conf'),
-            source.block('local language = {', '}'),
-            'local locale = language.default', prelude,
-            'local feedback_client = ' + feedback_module() + '.new(mp)',
-            source.through_block('local function show_feedback(', 'local function download_done('),
-            source.through_block('local function mult_alpha(', 'local function ass_append_alpha('),
-            source.through_block('local button_tooltip = {}', 'function button_tooltip.render('),
-            source.block('local function new_element('),
-            source.through_block('local function bind_buttons(', 'local function control_tooltip('),
-            'local function build_controls()\n',
-            init.before('    local pl_count =', '    if state.is_image then'), 'end',
-            'local function render_hint(element)\nlocal elem_ass = new_ass()\n',
-            render.through_block('            local seeking_with_force_tooltip =', '            if element.tooltipF ~= nil'),
-            'if #elem_ass.ops > 0 then drawn = {ass = elem_ass} end\nreturn elem_ass\nend', cases,
-        ])
+        cls.source = modernz_fixture('control_tooltips', configured=True)
 
     def run_case(self, case):
         self.lua.execute(self.source + '\n' + case + '()', name='tooltips/' + case)

@@ -1,44 +1,15 @@
 """Real ModernZ visibility, pause, lease and media handlers with an mpv host double."""
-from pathlib import Path
 import unittest
 
 from lua_runtime import load_lua51
-from support.lua_source import feedback_module
-from support.lua_sections import LuaSections
-
-ROOT = Path(__file__).resolve().parents[1]
+from support.modernz import modernz_fixture
 
 
 class SettingsDisplay(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.lua = load_lua51()
-        source = LuaSections((ROOT / 'config/scripts/modernz.lua').read_text(encoding='utf-8'))
-        render = LuaSections(source.block('local function render()'))
-        prelude, cases = (ROOT / 'tests/lua/settings_display.lua').read_text(encoding='utf-8').split(
-            '-- SOURCE FUNCTIONS ARE INSERTED HERE\n', 1)
-        cls.source = '\n'.join([
-            source.block('local user_opts = {', '}'), prelude,
-            source.block('local function kill_animation('),
-            source.through_block('local function get_hidetimeout()', 'local function get_touchtimeout()'),
-            source.through_block('local function show_bar(', 'local function hide_bar('),
-            source.through_block('local function set_bar_visible(', 'local function wc_visible('),
-            'local feedback_client = ' + feedback_module() + '.new(mp)',
-            source.through_block('local function show_wc()', 'local function mouse_leave()'),
-            source.through_block('local function do_enable_keybindings()', 'local function enable_osc('),
-            'local function autohide()\nlocal now=mp.get_time()\n' +
-            render.through_line('    local function run_autohide(', '    run_autohide("wc_showtime",') + '\nend',
-            source.through_block('local function always_on(', 'local function idlescreen_visibility('),
-            source.through_line('local function apply_pause_policy(', 'mp.add_key_binding(nil, "visibility",'),
-            source.through_block('mp.register_event("shutdown", function()', 'mp.register_event("end-file", function()', 'end)'),
-            source.through_block('observe_cached("idle-active", function()', 'mp.observe_property("user-data/mpvnet/track-selector/open"', 'end)'),
-            source.block('opt.read_options(user_opts, "modernz", function(', 'end)'),
-            'local settings_model_fixture=(function()\n' +
-            (ROOT / 'config/script-modules/user-settings.lua').read_text(encoding='utf-8') + '\nend)()',
-            'local function install_settings_owners()\nlocal dofile=function() return settings_model_fixture end\n' +
-            source.through_block('local settings_model = dofile(', 'for _,name in ipairs({') + '\nend',
-            cases,
-        ])
+        cls.source = modernz_fixture('settings_display')
 
     def run_case(self, name):
         self.lua.execute(self.source + '\n' + name + '()', name='settings-display/' + name)
@@ -78,6 +49,9 @@ class SettingsDisplay(unittest.TestCase):
 
     def test_media_events_and_shutdown_revoke_without_heartbeat_revival(self):
         self.run_case('media_shutdown_and_reopen')
+
+    def test_media_events_and_shutdown_end_display_and_option_previews_together(self):
+        self.run_case('media_ends_both_previews')
 
     def test_option_changes_revoke_but_other_options_keep_the_lease(self):
         self.run_case('option_changes')

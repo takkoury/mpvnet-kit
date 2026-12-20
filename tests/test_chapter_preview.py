@@ -1,35 +1,15 @@
 """Run the actual chapter-preview path with explicit mpv/ASS host doubles."""
-from pathlib import Path
 import unittest
 
 from lua_runtime import load_lua51
-
-
-from support.lua_sections import LuaSections
-
-ROOT = Path(__file__).resolve().parents[1]
-MODERNZ = ROOT / 'config/scripts/modernz.lua'
+from support.modernz import MODERNZ, modernz_fixture
 
 
 class ChapterPreview(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.lua = load_lua51()
-        source = LuaSections(MODERNZ.read_text(encoding='utf-8'))
-        render = LuaSections(source.block('local function render_elements('))
-        fixture = (ROOT / 'tests/lua/chapter_preview.lua').read_text(encoding='utf-8')
-        prelude, cases = fixture.split('-- SOURCE FUNCTIONS ARE INSERTED HERE\n', 1)
-        cls.source = '\n'.join([
-            source.block('local user_opts = {', '}'), prelude,
-            source.through_block('local text_measure_osd =', 'local function chapter_preview_text('),
-            source.block('local function draw_tooltip('),
-            source.block('local function get_chapter('),
-            'local function render_preview(element, slider_lo, elem_geo, elem_ass)\n'
-            + render.through_line('                        local sliderpos = get_slider_value(element)',
-                                  '                        draw_tooltip(elem_ass, tx, ty, tooltip_width,')
-            + '\nreturn {x = tx, chapter = chapter_text, width = chapter_width, time_width = tooltip_width}\nend',
-            cases,
-        ])
+        cls.source = modernz_fixture('chapter_preview')
 
     def run_case(self, case):
         self.lua.execute(self.source + '\n' + case + '()', name='chapter/' + case)

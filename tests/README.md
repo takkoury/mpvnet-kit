@@ -221,7 +221,7 @@ python -B dev-tools/run-tests.py --profile core --profile lua --profile helpers 
 
 Lua 回归优先从完整模块或控制器入口驱动操作，检查公开状态、命令与反馈。[播放控制器夹具](lua/playback_host.lua)按注册顺序派发事件。[钩子夹具](lua/playback_hooks.lua)按优先级处理每个阶段，同优先级保留注册顺序，遇到 `defer()` 时等待对应的 `cont()`。[来源与取流准备](lua/network_open.lua)直接加载生产模块，模拟代理、短链和超时返回。在线选轨重开、错误回退与队列身份由完整控制器和选轨模块联动验证。真实时序另见[核心重载回归](#真实核心重载回归)。
 
-ModernZ 的局部测试用 [LuaSections](support/lua_sections.py) 定位唯一的代码行，按缩进取完整声明或回调。需要检查函数内部时先限定所属函数。修改纯注释不会影响定位，但重排语句、改名或调整缩进时仍可能需要同步测试。通用配置注入和其余片段夹具见 [lua_source.py](support/lua_source.py)。[lua_runtime.py](lua_runtime.py) 负责调用已有 Lua 5.1 库。
+ModernZ 测试通过 [modernz.py](support/modernz.py) 加载完整控制栏脚本，使用[模拟宿主](lua/modernz_host.lua)提供属性、输入、计时器和绘制接口。优先触发已注册回调，核对操作结果和提交给 OSD 的内容。部分用例在脚本作用域内调用初始化或绘制函数，重命名这些局部符号时需同步调整。普通注释、缩进和语句换行不再用于定位代码。通用配置注入和其他脚本的片段夹具见 [lua_source.py](support/lua_source.py)。[lua_runtime.py](lua_runtime.py) 负责调用已有 Lua 5.1 库。
 
 `support/install_fixtures.py` 统一路径预检、PowerShell 定位、固定发行读取和子进程证据保存，不替各测试定义业务快照。开发工具通过 `support/dev_imports.py` 的单点路径配置普通导入，不执行 CLI 来获取函数。
 

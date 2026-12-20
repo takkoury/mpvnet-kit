@@ -1,73 +1,27 @@
--- Only mpv, clocks, input regions and unrelated drawing are doubles. Visibility,
--- lease, mouse-leave, autohide, pause and media handlers are production source.
-local state,settings_display,settings_owner
-local settings_owners={}
-local settings_showonpause
-local now,properties,messages,observers,events,timers,bindings
-local option_callback
-local thumbfast={width=0,height=0,available=false}
-local elements={}
-local function noop() end
-local msg={trace=noop,warn=noop}
-local mp={
-    get_time=function() return now end,
-    get_property=function(name) return properties[name] or '0' end,
-    get_property_number=function(name,default) return properties[name] or default end,
-    set_property_native=function(name,value) properties[name]=value end,
-    set_property=function(name,value) properties[name]=value end,
-    del_property=function(name) properties[name]=nil end,
-    commandv=noop,osd_message=noop,enable_key_bindings=noop,disable_key_bindings=noop,
-    command_native=function() return '' end,
-    get_script_name=function() return 'modernz' end,
-    get_property_native=function(name,default) local value=properties[name];if value~=nil then return value end;return default end,
-    register_script_message=function(name,callback) messages[name]=callback end,
-    register_event=function(name,callback) events[name]=callback end,
-    observe_property=function(name,_,callback) observers[name]=callback end,
-    add_key_binding=function(_,name,callback) bindings[name]=callback end,
-    add_periodic_timer=function(_,callback) timers[#timers+1]=callback end,
-    add_timeout=function() return {timeout=0,kill=noop,resume=noop} end,
-}
-local opt={read_options=function(_,_,callback) option_callback=callback end}
-local request_tick,request_init,update_margins,reset_margins=noop,noop,noop,noop
-local close_popover,cancel_seekbar_drag,set_virt_mouse_area=noop,noop,noop
-local update_video_mouse_area=noop
-local render_wipe,is_image,check_path_url=noop,noop,noop
-local load_locale_file,validate_user_opts,set_osc_locale,set_icon_theme=noop,noop,noop,noop
-local set_osc_styles,set_time_styles,set_tick_delay=noop,noop,noop
-local function window_controls_enabled() return true end
-local function mouse_in_area() return false end
-local function popover_inside() return false end
-local function observe_cached(name,callback)
-    observers[name]=function(_,value) state[name:gsub('-','_')]=value;callback() end
-end
-local tick=noop
-local osc_param={areas={input={}}}
-local function reset_fixture(mode,keep)
-    now,properties,messages,observers,events,timers,bindings=0,{},{},{},{},{},{}
-    state={enabled=true,osc_visible=false,wc_visible=false,idle_active=false,pause=false,
-        showhide_enabled=false,keeponpause_active=false,visibility_modes={'never','auto','always'}}
-    user_opts.visibility=mode or 'auto'
-    user_opts.keeponpause=keep or 'no'
-    user_opts.showonpause=true
-    user_opts.hidetimeout=500
-    user_opts.deadzone_hide='instant'
-    user_opts.keep_with_cursor=false
-    user_opts.windowcontrols_independent=true
-    user_opts.fadeduration=0
-    user_opts.fadein=false
-end
-reset_fixture()
+-- Use the registered handlers and real render cycle, including autohide.
+local messages, observers, events = host.messages, host.observers, host.events
+local properties, bindings, option_callback = host.properties, host.bindings, host.options_changed
+local now
+mp.get_time = function() return now end
+local defaults = {}
+for key, value in pairs(state) do defaults[key] = value end
 
--- SOURCE FUNCTIONS ARE INSERTED HERE
-
--- Save the handlers captured during source loading; each fixture uses the same
--- actual closures with newly reset state and a new production lease instance.
-local source_messages,source_observers,source_events,source_bindings=messages,observers,events,bindings
-local function fixture(mode,keep)
-    reset_fixture(mode,keep)
-    messages,observers,events,bindings=source_messages,source_observers,source_events,source_bindings
-    settings_display=create_settings_display()
-    visibility_mode(user_opts.visibility,true)
+local function fixture(mode, keep)
+    now = 0
+    settings_display.finish()
+    state = {}
+    for key, value in pairs(defaults) do state[key] = value end
+    state.osd_dimensions = {w = 1280, h = 720, aspect = 1280 / 720}
+    user_opts.visibility = mode or 'auto'
+    user_opts.keeponpause = keep or 'no'
+    user_opts.showonpause = true
+    user_opts.hidetimeout = 500
+    user_opts.deadzone_hide = 'instant'
+    user_opts.keep_with_cursor = false
+    user_opts.windowcontrols_independent = true
+    user_opts.fadeduration = 0
+    user_opts.fadein = false
+    visibility_mode(user_opts.visibility, true)
 end
 local function eq(a,b) assert(a==b,'expected '..tostring(b)..', got '..tostring(a)) end
 function explicit_mode_feedback()
@@ -95,7 +49,7 @@ end
 local function send(operation,token) messages['settings-display-preview'](token or 'editor-1',operation) end
 local function advance(value)
     now=value
-    for _,timer in ipairs(timers) do timer() end
+    for _,timer in ipairs(host.timers) do timer() end
 end
 local function pause(value) observers.pause('pause',value) end
 local function visible() eq(state.enabled,true);eq(state.osc_visible,true) end
@@ -108,11 +62,11 @@ function auto_hide_deadlines()
     now = 1
     mouse_leave()
     now = 1.499
-    autohide()
+    render()
     eq(state.osc_visible, true)
     eq(state.wc_visible, true)
     now = 1.5
-    autohide()
+    render()
     eq(state.osc_visible, false)
     eq(state.wc_visible, false)
 
@@ -120,15 +74,15 @@ function auto_hide_deadlines()
     show_osc()
     state.touchtime = 1.75
     now = 2
-    autohide()
+    render()
     eq(state.osc_visible, true)
     now = 2.25
-    autohide()
+    render()
     eq(state.osc_visible, false)
 
     fixture('always')
     now = 10
-    autohide()
+    render()
     eq(state.osc_visible, true)
     eq(state.wc_visible, true)
 end
@@ -140,7 +94,7 @@ function modes_and_mouse_leave()
         eq(state.wc_visible,mode=='always')
         mouse_leave();visible()
         user_opts.deadzone_hide='timeout';mouse_leave();visible()
-        now=2;autohide();visible()
+        now=2;render();visible()
         send('end');eq(settings_display.active(),false)
         eq(user_opts.visibility,mode);eq(state.enabled,mode~='never');eq(state.osc_visible,mode=='always')
     end
@@ -224,6 +178,20 @@ function media_shutdown_and_reopen()
     send('renew','editor-1');advance(3);eq(settings_display.active(),false)
     fixture();state.idle_active=true;send('begin');eq(settings_display.active(),false)
 end
+function media_ends_both_previews()
+    for _, event in ipairs({'start-file', 'end-file', 'shutdown'}) do
+        fixture('never')
+        local scale = user_opts.scalewindowed
+        send('begin')
+        messages['settings-preview']('editor-1', '1.5', '', 'modernz.scalewindowed')
+        visible()
+        eq(user_opts.scalewindowed, 1.5)
+        events[event]()
+        eq(user_opts.scalewindowed, scale)
+        eq(settings_display.active(), false)
+        eq(state.enabled, false)
+    end
+end
 function option_changes()
     fixture();send('begin');option_callback({scalewindowed=true});visible();eq(settings_display.active(),true)
     user_opts.visibility='never';option_callback({visibility=true});eq(settings_display.active(),false)
@@ -239,8 +207,8 @@ function idle_and_console()
 end
 
 function live_pause_previews_restore_policy()
-    fixture('auto');user_opts.showonpause=false;pause(true)
-    install_settings_owners();send('begin')
+    fixture('auto');user_opts.showonpause=false;option_callback({showonpause=true})
+    pause(true);send('begin')
     messages['settings-preview']('editor-1','both','','modernz.keeponpause')
     eq(user_opts.keeponpause,'both');eq(user_opts.showonpause,true)
     eq(user_opts.visibility,'always');eq(state.keeponpause_restore,'auto');visible()

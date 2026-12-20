@@ -40,12 +40,6 @@ def _options(path):
             yield line.split('=', 1)
 
 
-def string_configuration(path):
-    """Keep every value a Lua string, as the older interaction fixtures do."""
-    return '\n'.join('user_opts[%s] = %s' % (json.dumps(key), json.dumps(value, ensure_ascii=False))
-                     for key, value in _options(path))
-
-
 def typed_configuration(path):
     """Use booleans/numbers where present, matching layout/tooltip fixtures."""
     lines = []

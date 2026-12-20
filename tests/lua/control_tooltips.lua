@@ -1,56 +1,73 @@
--- Only mpv properties, drawing and font measurement are host doubles.
-local state, elements, commands, properties = {}, {}, {}, {}
-local icons = setmetatable({window = {}, jump = {default = {"back", "forward"}}},
-    {__index = function(_, key) return key end})
-local osc_styles = {tooltip = "{\\fs14}", tooltip_box = "{\\1c&H000000&}"}
-local osc_param = {playresx = 1280, playresy = 720}
-local bidi = {fsi = "", pdi = ""}
-local drawn, measurements, measure_unavailable
-local pending_download
-local function get_ytdl_format() return "--test-format" end
-local function exec(_, callback) pending_download = callback end
-local msg = {info = function() end}
-local mp = {
-    get_property = function(name, default) local value = properties[name]; if value == nil then return default end; return value end,
-    get_property_native = function(name, default) local value = properties[name]; if value == nil then return default end; return value end,
-    get_property_bool = function(name, default) local value = properties[name]; if value == nil then return default end; return value end,
-    get_property_number = function(name, default) return properties[name] or default end,
-    set_property_bool = function(name, value) properties[name] = value end,
-    osd_message = function(...) commands[#commands + 1] = {"osd_message", ...} end,
-    command = function(value) commands[#commands + 1] = value end,
-    commandv = function(...) commands[#commands + 1] = {...} end,
-    command_native = function(value)
-        if value[1] == "expand-path" then return "fixture-download" end
-        assert(value[1] == "escape-ass")
-        assert(#value == 2, "escape-ass requires exactly one text argument")
-        return value[2]:gsub("\\", "\\\\"):gsub("{", "\\{")
-    end,
-}
-local function set_popover(name) state.popover = name end
-local function request_init() end
-local function mouse_hit() return true end
-local function mouse_hit_coords() return true end
-local function get_virt_scale_factor() return 1 end
-local function estimate_text_width(text)
+-- All buttons and callbacks come from osc_init. Keep font metrics deterministic.
+local properties, commands = host.properties, {}
+local drawn, measurements, measure_unavailable, pending_download
+mp.command_native_async = function(args, callback)
+    assert(args.name == "subprocess" and args.args[1] == "yt-dlp")
+    pending_download = callback
+end
+mp.osd_message = function(...) commands[#commands + 1] = {"osd_message", ...} end
+mp.command = function(value) commands[#commands + 1] = value end
+mp.commandv = function(...) commands[#commands + 1] = {...} end
+local measuring_layout
+local function build_controls()
+    measuring_layout = true
+    osc_init()
+    measuring_layout = false
+    elements = state.responsive.sources
+end
+local function fixture()
+    properties.sid, properties["sub-visibility"] = 1, true
+    properties["track-list"] = {{id = 1, type = "sub", title = "ordinary"}}
+    state.osd_dimensions = {w = 1280, h = 720, aspect = 1280 / 720}
+    state.sub_track_count, state.audio_track_count = 1, 1
+    state.volume, state.duration, state.playlist_count, state.title_bar = 60, 360, 1, true
+    measurements, measure_unavailable = 0, false
+    build_controls()
+    measurements = 0
+end
+estimate_text_width = function(text)
+    if measuring_layout and text == "" then return 0 end -- Optional controls may have no label during layout.
     assert(type(text) == "string" and text ~= "", "absent/empty tooltip must not reach measurement")
     measurements = measurements + 1
     if measure_unavailable then return nil end
     return #text * 4
 end
+local record = assdraw.ass_new
 local function new_ass()
-    local result = {ops = {}}
-    function result:append(text) self.ops[#self.ops + 1] = {kind = "append", text = text} end
-    function result:new_event() self.ops[#self.ops + 1] = {kind = "event"} end
+    local result = record()
     -- Current mp.assdraw emits these exact tags regardless of Lua arguments.
     function result:draw_start() self:append("{\\p4}") end
     function result:draw_stop() self:append("{\\p0}") end
-    for _, name in ipairs({"pos", "an", "round_rect_cw"}) do
-        result[name] = function(self, ...) self.ops[#self.ops + 1] = {kind = name, args = {...}} end
-    end
     return result
 end
+assdraw.ass_new = new_ass
 
--- SOURCE FUNCTIONS ARE INSERTED HERE
+-- Render the actual button. The other controls only occupy space, so keep their
+-- hitboxes but skip drawing their layer. Ignore the button glyph before the first
+-- hint event. A missing hitbox still fails if a suppressed hint tries to use it.
+hover_effects = {}
+mouse_hit = function() return true end
+local function render_hint(element)
+    local previous = elements
+    elements = {element}
+    for _, other in ipairs(previous) do
+        if other ~= element then
+            elements[#elements + 1] = {name = other.name, visible = other.visible,
+                hitbox = other.hitbox, layout = {group = "top"}}
+        end
+    end
+    local layout, style, content = element.layout, element.style_ass, element.content
+    element.layout = {button = {}, alpha = layout and layout.alpha or {0, 255, 255, 255}}
+    element.style_ass, element.content = new_ass(), ""
+    local output, hint = new_ass(), new_ass()
+    render_elements(output, true, false)
+    elements, element.layout, element.style_ass, element.content = previous, layout, style, content
+    for _, op in ipairs(output.ops) do
+        if op.kind == "event" or #hint.ops > 0 then table.insert(hint.ops, op) end
+    end
+    if #hint.ops > 0 then drawn = {ass = hint} end
+    return hint
+end
 
 local function eq(actual, expected) assert(actual == expected, "expected " .. tostring(expected) .. ", got " .. tostring(actual)) end
 local function has(text, part) assert(text:find(part, 1, true), "missing " .. part .. ": " .. text) end
@@ -109,16 +126,6 @@ local function hint(name)
     if type(value) == "function" then return value() end
     return value
 end
-local function fixture()
-    elements, commands, properties = {}, {}, {sid = 1, ["sub-visibility"] = true,
-        ["track-list"] = {{id = 1, type = "sub", title = "ordinary"}}, ["osd-width"] = 1280}
-    state = {sub_track_count = 1, audio_track_count = 1, volume = 60, speed = 1,
-        duration = 360, mouse_down_counter = 0, playlist_count = 1, chapter_list = {}}
-    measurements, measure_unavailable = 0, false
-    osc_param.playresx, osc_param.playresy = 1280, 720
-    build_controls()
-end
-
 function replay_and_optional_download_feedback()
     fixture()
     eq(user_opts.download_button, false)
@@ -441,6 +448,7 @@ end
 function nil_and_empty_rendering()
     fixture()
     local element = elements.vol_ctrl
+    element.hitbox = nil
     -- Deliberately leave hitbox absent: a suppressed hint must exit before
     -- geometry, font measurement or ASS rendering is touched.
     for _, callback in ipairs({function() return nil end, function() return "" end}) do

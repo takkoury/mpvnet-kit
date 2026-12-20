@@ -6,6 +6,7 @@ import unittest
 
 from lua_runtime import load_lua51
 from support.lua_source import feedback_module, paths_loader
+from support.modernz import modernz_loader
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,8 +41,6 @@ class UserSettings(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from support.lua_sections import LuaSections
-
         cls.lua = load_lua51()
         cls.source = ('local feedback_module = ' + feedback_module() + '\n'
                       + (ROOT / 'tests/lua/user_settings.lua').read_text(encoding='utf-8'))
@@ -70,15 +69,8 @@ class UserSettings(unittest.TestCase):
             ('ENHANCEMENT SOURCE', 'config/scripts/enhancement-controls.lua'),
         ):
             cls.source = cls.source.replace('-- ' + marker, (ROOT / path).read_text(encoding='utf-8'))
-        modernz = LuaSections((ROOT / 'config/scripts/modernz.lua').read_text(encoding='utf-8'))
-        cls.source = cls.source.replace('-- MODERNZ INTEGRATION', modernz.through_block(
-            'local settings_model = dofile(', 'for _,name in ipairs({'))
-        init = LuaSections(modernz.block('local function osc_init()'))
-        time_codes = LuaSections(init.before('    ne = new_element("time_codes",', '    if state.is_image then'))
-        cls.source = cls.source.replace('-- MODERNZ TIME ACTION', time_codes.block(
-            '    ne.eventresponder["mbtn_left_up"] = function()'))
-        cls.source = cls.source.replace('-- MODERNZ PROGRESS ACTION', modernz.block(
-            'mp.add_key_binding(nil, "progress-toggle",', 'end)'))
+        modernz = modernz_loader('return {state = state, options = user_opts, init = osc_init}')
+        cls.source = 'local load_modernz = ' + modernz + '\n' + cls.source
 
     def run_case(self, name):
         self.lua.execute(self.source + '\n' + name + '()', name='user-settings/' + name)

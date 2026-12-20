@@ -1,96 +1,55 @@
--- Host, font metrics and source button construction are explicit doubles.
--- Default geometry, menus, preparation, footer and input dispatch are real Lua.
-local elements, close_popover, cancel_seekbar_drag = {}, nil, function() end
-local state = {}
-local osc_param = {playresx = 1280, playresy = 720, areas = {}, video_margins = {}}
-local osc_styles = {time = "{\\fs16}", speed = "{\\fs" .. user_opts.speed_font_size .. "}", title = "{\\fs24}",
-    chapter_title = "{\\fs18}", tooltip = "{\\fs14}", volumebar_fg = "", element_hover = "", control_1 = "",
-    control_2 = "", control_3 = "", cache = "", osc_fade_bg = "", seekbar_bg = "", seekbar_fg = ""}
-local icons, seekbar_height_style = {menu = "more"}, {height = 4, radius = 2}
-local commands, command_strings, bindings, areas, observers = {}, {}, {}, {}, {}
-local properties, mouse_x, mouse_y, init_count = {}, -10, -10, 0
-local thumbfast = {available = false}
-local UNICODE_MINUS = "−"
-local function request_tick() end
-local function request_init() init_count = init_count + 1 end
-local function get_virt_mouse_pos() return mouse_x, mouse_y end
-local function set_virt_mouse_area(x1, y1, x2, y2, name) areas[name] = {x1, y1, x2, y2} end
-local function window_controls_enabled() return false end
-local function show_osc() end
-local function show_wc() end
-local function hide_osc() end
-local function hide_wc() end
-local function estimate_text_width(text, style)
+-- Exercise osc_init and the complete button/layout pipeline with deterministic font metrics.
+local time_text, init_count
+local original_init = request_init
+request_init = function()
+    init_count = init_count + 1
+    original_init()
+end
+estimate_text_width = function(text, style, exact)
+    if exact and time_text and style == osc_styles.time then text = time_text end
     local fs = tonumber((style or ""):match(".*\\fs(%d+)")) or 14
     local narrow = select(2, text:gsub("[\1-\127\194-\223][\128-\191]*", ""))
     local wide = select(2, text:gsub("[\224-\244][\128-\191]*", ""))
     return (narrow * 0.45 + wide) * fs
 end
-local function osc_color_convert(color) return color:sub(6, 7) .. color:sub(4, 5) .. color:sub(2, 3) end
-local function observe_cached(name, callback) observers[name] = callback end
-local mp = {
-    get_time = function() return 1 end,
-    get_property_number = function(name, default) return properties[name] or default end,
-    set_property_bool = function(name, value) properties[name] = value end,
-    command = function(value) command_strings[#command_strings + 1] = value end,
-    commandv = function(...) commands[#commands + 1] = {...} end,
-    add_forced_key_binding = function(_, name, callback) bindings[name] = callback end,
-    remove_key_binding = function(name) bindings[name] = nil end,
-}
-local assdraw = {ass_new = function()
-    return setmetatable({ops = {}}, {__index = function(_, name)
-        return function(self, ...) self.ops[#self.ops + 1] = {name = name, args = {...}} end
-    end})
-end}
-
--- SOURCE FUNCTIONS ARE INSERTED HERE
+local bindings, areas, observers = host.bindings, host.areas, host.observers
+local commands, command_strings = host.commands, host.command_strings
+local mouse_x, mouse_y = -10, -10
+mp.get_mouse_pos = function() return mouse_x, mouse_y end
 
 local function eq(a, b, label)
     assert(a == b, (label or "value") .. ": expected " .. tostring(b) .. ", got " .. tostring(a))
 end
 local function near(a, b, label) assert(math.abs(a - b) < 0.001, label or "near") end
 local function has(text, part) assert(text:find(part, 1, true), "missing " .. part .. ": " .. text) end
-local function empty_commands() commands, command_strings = {}, {} end
+local function empty_commands()
+    for i = #commands, 1, -1 do commands[i] = nil end
+    for i = #command_strings, 1, -1 do command_strings[i] = nil end
+end
 local function by_name(name)
     for _, e in ipairs(elements) do if e.name == name then return e end end
     error("missing element: " .. name)
 end
 local function fixture(width, height, options)
     options = options or {}
-    elements, commands, command_strings, bindings, areas, properties = {}, {}, {}, {}, {}, {}
-    state = {osc_visible = true, mouse_in_window = true, popover_hover_ready = true,
-        duration = options.duration or 360, playlist_count = 3, chapter_list = {}, chapter = -1,
-        sub_track_count = options.no_tracks and 0 or 1, audio_track_count = options.no_tracks and 0 or 1,
-        capture = {}, speed = 1, volume = 60, mouse_down_counter = 0,
-        web_resume_available = options.web, online_quality = options.quality and
-            {current=options.quality, heights=options.heights or {1080,720}, revision=8},
-        tick_timer = {kill = function() end, resume = function() end},
-        enhancement = {available = {OFF = true, QUALITY = true, SMOOTH = true}, applied = "OFF",
-            unavailable_reasons = {ANIME_LIGHT = "hdr_source", ANIME_STRONG = "hdr_source"}}}
-    osc_param = {playresx = width, playresy = height, areas = {}, video_margins = {}}
-    mouse_x, mouse_y, init_count = -10, -10, 0
-    for _, name in ipairs({"info", "sub_track", "enhancement", "speed", "screenshot", "ontop", "playlist", "download", "cache_info",
-        "playlist_prev", "playlist_next", "chapter_prev", "chapter_next", "jump_backward", "jump_forward", "play_pause", "title", "chapter_title", "time_codes"}) do
-        local e = new_element(name, "button")
-        e.content = name
-        bind_buttons(name)
-    end
-    elements.speed.content = function() return "× " .. string.format("%g", state.speed) end
-    elements.time_codes.content = function() return options.time_text or "0:00 / 6:00" end
-    elements.sub_track.enabled = not options.no_tracks
-    elements.sub_track.nothingavailable = "无字幕"
-    for _, pair in ipairs({{"jump_backward", -10}, {"jump_forward", 10}}) do
-        local amount = pair[2]
-        elements[pair[1]].eventresponder = {mbtn_left_down = function()
-            mp.commandv("script-message-to", "playback_feedback", "seek", amount, "relative+exact")
-        end}
-    end
-    build_volume_sources()
-    new_element("seekbar", "slider")
-    new_element("persistent_seekbar", "slider")
-    layouts.default()
-    setup_local_popovers()
-    prepare_elements()
+    init_count = 0
+    empty_commands()
+    host.areas = {}
+    areas = host.areas
+    mouse_x, mouse_y, time_text = -10, -10, options.time_text
+    state.osd_dimensions = {w = width, h = height, aspect = width / height}
+    state.osc_visible, state.mouse_in_window, state.title_bar = true, true, true
+    state.duration, state.playlist_count = options.duration or 360, 3
+    state.audio_track_count = options.no_tracks and 0 or 1
+    state.sub_track_count = state.audio_track_count
+    state.capture, state.speed, state.volume, state.mouse_down_counter = {}, 1, 60, 0
+    state.web_resume_available = options.web
+    state.online_quality = options.quality and
+        {current=options.quality, heights=options.heights or {1080,720}, revision=8}
+    state.enhancement = {available = {OFF = true, QUALITY = true, SMOOTH = true}, applied = "OFF",
+        unavailable_reasons = {ANIME_LIGHT = "hdr_source", ANIME_STRONG = "hdr_source"}}
+    osc_init()
+    state.popover_hover_ready, state.initREQ = true, false
     return state.responsive
 end
 local function move(element)
@@ -413,7 +372,7 @@ end
 
 function resize_lifecycle()
     fixture(320,200); open("screenshot"); request_init_resize()
-    eq(state.popover, nil); eq(state.more_page, nil); eq(state.more_scroll, 0); eq(init_count, 1)
+    eq(state.popover, nil); eq(state.more_page, nil); eq(state.more_scroll, 0); eq(state.initREQ, true); eq(init_count, 1)
     local r = fixture(640,160); check_geometry(r)
     local popup = open(); move(popup.rows[1]); refresh_input_area()
     eq(areas.input_wheel[2], popup.body.y1, "resized wheel area")
@@ -430,10 +389,40 @@ function long_time()
 end
 
 function speed_width_growth()
-    fixture(1280,720); state.speed = 123456; observers.speed()
-    eq(init_count, 1, "wide speed label forces actual width recomputation")
-    fixture(320,200); state.speed = 123456; observers.speed()
-    eq(init_count, 0, "hidden speed does not disrupt the open page")
+    fixture(1280,720); observers.speed("speed", 123456)
+    eq(init_count, 1); eq(state.initREQ, true, "wide speed label forces actual width recomputation")
+    fixture(320,200); observers.speed("speed", 123456)
+    eq(init_count, 0); eq(state.initREQ, false, "hidden speed does not disrupt the open page")
+end
+
+function registered_volume_inputs()
+    fixture(1280, 720)
+    local submitted
+    state.osd.update = function(self) submitted = self.data end
+    render()
+    local volume = state.responsive.sources.vol_ctrl
+    local icon = volume.content()
+    assert(type(icon) == "string" and #icon > 0, "volume button needs a visible icon")
+    assert(submitted and submitted:find(icon, 1, true), "volume icon missing from submitted OSD")
+    local anchor = volume.layout.geometry
+    mouse_x, mouse_y = anchor.x, anchor.y
+    local function send(section, key)
+        assert(host.enabled[section], "disabled mouse section " .. section)
+        local area = assert(areas[section])
+        assert(mouse_x >= area[1] and mouse_x <= area[3] and mouse_y >= area[2] and mouse_y <= area[4],
+            "volume anchor outside " .. section)
+        local binding = assert(host.sections[section][key])
+        if binding[3] then binding[3]() end -- mpv's down callback precedes up.
+        binding[2]()
+    end
+    send("showhide", "mouse_move")
+    send("input", "mbtn_left")
+    send("input_mid", "mbtn_mid")
+    send("input_wheel", "wheel_up")
+    eq(#command_strings, 3)
+    eq(command_strings[1], "no-osd cycle mute")
+    eq(command_strings[2], "script-binding track_selection/select-audio")
+    eq(command_strings[3], "no-osd add volume 5")
 end
 
 function volume_popup_drag()

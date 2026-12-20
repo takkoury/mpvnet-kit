@@ -9,62 +9,19 @@ from unittest.mock import patch
 import zipfile
 
 from support import install_fixtures as fixtures
-from support.lua_source import fragment, string_configuration, typed_configuration
-from support.lua_sections import LuaSections
+from support.lua_source import fragment, typed_configuration
 
 
 class TestSupport(unittest.TestCase):
-    def test_lua_configuration_modes_preserve_different_types(self):
+    def test_lua_configuration_types_and_fragment_boundaries(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'options.conf'
             path.write_text('# ignore\nboolean=yes\nnumber=1.25\nlabel=中文\n', encoding='utf-8')
-            self.assertEqual(string_configuration(path),
-                             'user_opts["boolean"] = "yes"\nuser_opts["number"] = "1.25"\nuser_opts["label"] = "中文"')
             self.assertEqual(typed_configuration(path),
                              'user_opts["boolean"] = true\nuser_opts["number"] = 1.25\nuser_opts["label"] = "中文"')
         self.assertEqual(fragment('prefix BEGINvalueEND tail', 'BEGIN', 'END'), 'BEGINvalue')
         with self.assertRaises(ValueError):
             fragment('BEGIN changed', 'BEGIN', 'END')
-
-    def test_lua_sections_use_independent_code_boundaries(self):
-        source = '''-- heading
-local function one()
-    if condition then
-        handle()
-    end
-end
--- unrelated comment
-local function two()
-    -- nested comment
-    return true
-end
-'''
-        first = 'local function one()'
-        last = 'local function two()'
-        sections = LuaSections(source)
-        self.assertEqual(sections.block(first),
-                         'local function one()\n    if condition then\n        handle()\n    end\nend\n')
-        self.assertEqual(sections.through_block(first, last), source[source.index(first):])
-        changed = LuaSections(source.replace('-- heading', '-- HEADING').replace('-- unrelated comment', '-- renamed'))
-        self.assertEqual(changed.block(first), sections.block(first))
-        nested = LuaSections(sections.block(first))
-        self.assertEqual(nested.block('    if condition then'), '    if condition then\n        handle()\n    end\n')
-        self.assertEqual(sections.block(last),
-                         'local function two()\n    -- nested comment\n    return true\nend\n')
-
-    def test_lua_sections_reject_missing_ambiguous_or_reversed_boundaries(self):
-        source = 'local function one()\nend\nlocal function two()\nend\n'
-        sections = LuaSections(source)
-        with self.assertRaisesRegex(ValueError, 'found 0'):
-            sections.block('local function missing(')
-        with self.assertRaisesRegex(ValueError, 'found 2'):
-            LuaSections(source + source).block('local function one(')
-        with self.assertRaisesRegex(ValueError, 'out of order'):
-            sections.through_block('local function two(', 'local function one(')
-        with self.assertRaisesRegex(ValueError, 'code boundary'):
-            sections.block('-- heading')
-        with self.assertRaisesRegex(ValueError, 'Unclosed'):
-            LuaSections(source.replace('end\n', '', 1)).block('local function one(')
 
     def test_preflight_preserves_new_and_unique_directory_modes(self):
         with tempfile.TemporaryDirectory() as temp:

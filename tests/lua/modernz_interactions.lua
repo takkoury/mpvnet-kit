@@ -1,44 +1,37 @@
--- Only mpv host, rendering, and geometry are doubled; logic comes from source.
-local entries, current_position = {}, 0
-local properties = {speed = 1, ["loop-playlist"] = "no"}
-local commands, command_strings, messages, areas, bindings = {}, {}, {}, {}, {}
+-- Route real ModernZ actions to registered Playlist and playback bindings.
+local properties, areas, bindings = host.properties, host.areas, host.bindings
+local commands, command_strings, messages = {}, {}, {}
 local mouse_x, mouse_y = 0, 0
-local elements, close_popover = {}, nil
-local state = {osc_visible = true, mouse_in_window = true, popover_hover_ready = true, chapter_list = {}}
-local osc_param = {playresx = 1280, playresy = 720, areas = {input = {{x1 = 0, y1 = 650, x2 = 1280, y2 = 720}}}}
-local osc_styles = {tooltip = ""}
-local icons = {previous = "previous", next = "next"}
-local mp = {
-    get_property = function(name, default) return properties[name] or default end,
-    get_property_native = function(name) if name == "playlist" then return entries end end,
-    get_property_number = function(name, default)
-        if name == "playlist-pos" then return current_position end
-        return properties[name] or default
-    end,
-    get_time = function() return 1 end,
-    osd_message = function(text) messages[#messages + 1] = text end,
-    commandv = function(...)
-        local args = {...}; commands[#commands + 1] = args
-        if args[2] == "add" and args[3] == "speed" then properties.speed = properties.speed + args[4] end
-        if args[2] == "set" and args[3] == "speed" then properties.speed = args[4] end
-        return true
-    end,
-    add_forced_key_binding = function(_, name, callback) bindings[name] = callback end,
-    remove_key_binding = function(name) bindings[name] = nil end,
-}
-local function request_tick() end
-local function get_virt_mouse_pos() return mouse_x, mouse_y end
-local function set_virt_mouse_area(x1, y1, x2, y2, name) areas[name] = {x1, y1, x2, y2} end
-local function window_controls_enabled() return false end
-local function show_osc() end
-local function show_wc() end
-local function hide_osc() end
-local function hide_wc() end
-local assdraw = {ass_new = function()
-    return setmetatable({}, {__index = function() return function() end end})
-end}
+state.osd_dimensions = {w = 1280, h = 720, aspect = 1280 / 720}
+state.osc_visible, state.mouse_in_window, state.title_bar = true, true, true
+osc_param.playresx, osc_param.playresy = 1280, 720
+osc_param.areas.input = {{x1 = 0, y1 = 650, x2 = 1280, y2 = 720}}
+mp.get_mouse_pos = function() return mouse_x, mouse_y end
+mp.osd_message = function(text) messages[#messages + 1] = text end
+mp.commandv = function(...)
+    local args = {...}; commands[#commands + 1] = args
+    if args[2] == "add" and args[3] == "speed" then properties.speed = properties.speed + args[4] end
+    if args[2] == "set" and args[3] == "speed" then properties.speed = args[4] end
+    return true
+end
+playback.mp.commandv, playback.mp.osd_message = mp.commandv, mp.osd_message
+playback.mp.get_property_number = mp.get_property_number
 
--- SOURCE FUNCTIONS ARE INSERTED HERE
+local playlist_bindings = {}
+local function noop() end
+local playlist_mp = setmetatable({
+    get_script_name = function() return "playlist_controls" end,
+    add_key_binding = function(_, name, callback) playlist_bindings[name] = callback end,
+    register_event = noop, register_script_message = noop, observe_property = noop, add_hook = noop,
+}, {__index = mp})
+load_playlist(function(name)
+    if name == "mp" then return playlist_mp end
+    return require(name)
+end, function(path)
+    if path == "~~/script-modules/playlist-input.lua" then return {new = function() return {} end} end
+    if path == "~~/script-modules/mpvnet-paths.lua" then return {powershell = noop} end
+    return dofile(path)
+end)
 
 local function eq(actual, expected, label)
     assert(actual == expected, (label or "value") .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual))
@@ -50,8 +43,8 @@ end
 local function clear_commands() commands, command_strings, messages = {}, {}, {} end
 mp.command = function(command)
     command_strings[#command_strings + 1] = command
-    if command == "script-binding playlist_controls/previous" then step(-1)
-    elseif command == "script-binding playlist_controls/next" then step(1)
+    if command == "script-binding playlist_controls/previous" then playlist_bindings.previous()
+    elseif command == "script-binding playlist_controls/next" then playlist_bindings.next()
     else
         local amount = command:match("^script%-message%-to playback_feedback add%-speed (.+)$")
         if amount then playback.actions['add-speed'](amount) end
@@ -102,23 +95,26 @@ local function popup_fixture()
     return speed, screenshot, enhancement, volume
 end
 
+local function build_queue_buttons(count, position)
+    properties.playlist = {}
+    for i = 1, count do properties.playlist[i] = {id = i} end
+    properties["playlist-pos"] = position
+    host.observers["playlist-count"]("playlist-count", count)
+    host.observers["playlist-pos-1"]("playlist-pos-1", position + 1)
+    osc_init()
+end
+
 function queue_boundaries()
     for _, sample in ipairs({{1, 0, 0, 0}, {3, 0, 0, 1}, {3, 1, 0, 2}, {3, 2, 1, 2}, {0, -1}}) do
         local count, position = sample[1], sample[2]
-        entries = {}; for i = 1, count do entries[i] = {id = i} end
-        current_position, elements = position, {}
-        state.active_element, state.popover, state.local_popovers = nil, nil, {}
-        build_queue_buttons()
-        layout(elements.playlist_prev, 100, 690, 30, 24, 50)
-        layout(elements.playlist_next, 160, 690, 30, 24, 51)
-        prepare_elements()
-        for _, action in ipairs({{"playlist_prev", sample[3], 100}, {"playlist_next", sample[4], 160}}) do
+        build_queue_buttons(count, position)
+        for _, action in ipairs({{"playlist_prev", sample[3]}, {"playlist_next", sample[4]}}) do
             local element = by_name(action[1])
             eq(element.enabled, count > 0, action[1] .. " count=" .. count .. " position=" .. position)
-            clear_commands(); move_to(action[3], 690)
+            clear_commands(); move_to(element.layout.geometry.x, element.layout.geometry.y)
             send_mouse("mbtn_left", "down"); send_mouse("mbtn_left", "up")
             if count == 0 then
-                eq(#commands, 0, "empty queue sends no command")
+                eq(#commands + #command_strings, 0, "empty queue sends no command")
             else
                 eq(#command_strings, 1, "one configured button command")
                 eq(#commands, 1, "one real playlist step")
@@ -131,12 +127,11 @@ function queue_boundaries()
         end
     end
     -- An upstream force-active option or loop setting must not enable an empty queue.
-    entries, elements = {}, {}
     properties["loop-playlist"] = "inf"
     user_opts.buttons_always_active = "playlist_prev,playlist_next"
-    build_queue_buttons()
-    eq(elements.playlist_prev.enabled, false, "empty previous ignores force-active")
-    eq(elements.playlist_next.enabled, false, "empty next ignores loop setting")
+    build_queue_buttons(0, -1)
+    eq(by_name("playlist_prev").enabled, false, "empty previous ignores force-active")
+    eq(by_name("playlist_next").enabled, false, "empty next ignores loop setting")
 end
 
 function speed_anchor_wheel()

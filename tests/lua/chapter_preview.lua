@@ -1,7 +1,5 @@
-local osc_param = {playresx = 500, playresy = 720}
-local osc_styles = {tooltip = "{\\fs14}", tooltip_box = "", thumbnail = ""}
-local state = {duration = 600, chapter_list = {}, mouse_in_window = true}
-local thumbfast = {disabled = true, available = true, width = 80, height = 45}
+state.duration, state.osc_visible, state.mouse_in_window = 600, true, true
+thumbfast = {disabled = true, available = true, width = 80, height = 45}
 local hover_x = 0
 local commands, escapes, measurements = {}, {}, {}
 
@@ -68,57 +66,58 @@ local function measure(data)
     -- estimate_text_width removes libass side bearing based on the base style.
     return width + 14 * 0.08 * 2
 end
-local mp = {
-    create_osd_overlay = function()
-        return {update = function(self)
-            measurements[#measurements + 1] = self.data
-            return {x0 = 0, x1 = measure(self.data)}
-        end}
-    end,
-    command_native = function(args)
-        eq(args[1], "escape-ass", "only expected native operation")
-        escapes[#escapes + 1] = args[2]
-        return escaped(args[2])
-    end,
-    get_property_number = function(name) if name == "osd-width" then return osc_param.playresx end end,
-    commandv = function(...) commands[#commands + 1] = {...} end,
-}
-local function get_virt_mouse_pos() return hover_x, 600 end
-local function get_virt_scale_factor() return 1, 1 end
-local function get_slider_value() return 50 end
-local function ass_append_alpha() end
-local function new_ass()
-    local result = {events = {}}
-    function result:new_event() self.current = {}; self.events[#self.events + 1] = self.current end
-    function result:append(text) self.current.text = (self.current.text or "") .. text end
-    function result:pos(x, y) self.current.x, self.current.y = x, y end
-    function result:an(value) self.current.align = value end
-    function result:draw_start() end
-    function result:draw_stop() end
-    function result:round_rect_cw(x1, y1, x2, y2) self.current.rect = {x1, y1, x2, y2} end
-    return result
+text_measure_osd.update = function(self)
+    measurements[#measurements + 1] = self.data
+    return {x0 = 0, x1 = measure(self.data)}
 end
-
--- SOURCE FUNCTIONS ARE INSERTED HERE
+mp.command_native = function(args)
+    eq(args[1], "escape-ass", "only expected native operation")
+    escapes[#escapes + 1] = args[2]
+    return escaped(args[2])
+end
+mp.commandv = function(...) commands[#commands + 1] = {...} end
+mp.get_mouse_pos = function() return hover_x, 600 end
 
 local function frame(title, width, mouse, format, thumbnail)
-    osc_param.playresx, hover_x = width, mouse
+    osc_param.playresx, osc_param.playresy, hover_x = width, 720, mouse
+    state.osd_dimensions = {w = width, h = 720}
+    host.properties["osd-width"] = width
     user_opts.layout, user_opts.chapter_fmt = "default", format or "%s"
     state.chapter_list = title and {{time = 0, title = title}} or {}
-    state.seekbar_element = {hitbox = {y1 = 600}}
     thumbfast.disabled = not thumbnail
     commands, escapes, measurements, text_width_cache = {}, {}, {}, {}
-    local ass = new_ass()
-    local element = {name = "seekbar", thumbnailable = true, hitbox = {y1 = 600},
-        slider = {tooltipF = function() return "05:00" end}}
-    local result = render_preview(element, {tooltip_an = 2, tooltip_style = osc_styles.tooltip,
-        adjust_tooltip = true, alpha = {0, 0, 0, 0}}, {h = 18}, ass)
-    local labels, boxes = {}, {}
-    for _, event in ipairs(ass.events) do
-        if event.align == 2 then labels[#labels + 1] = event end
-        if event.rect and event.align == 7 and event.rect[1] == 0 then boxes[#boxes + 1] = event end
+
+    -- A full-width slider lets the pointer reach both canvas edges even at 1px.
+    elements = {}
+    local element = new_element("seekbar", "slider")
+    element.thumbnailable = true
+    element.slider.tooltipF = function() return "05:00" end
+    element.slider.posF = function() return 50 end
+    element.slider.seekRangesF = function() return nil end
+    local seekbar_layout = add_layout("seekbar")
+    seekbar_layout.style = osc_styles.seekbar_fg
+    seekbar_layout.geometry = {x = width / 2, y = 609, an = 5, w = width, h = 18}
+    state.seekbar_element = element
+    prepare_elements()
+
+    local ass = assdraw.ass_new()
+    render_elements(ass, true, false)
+    local labels, boxes, event = {}, {}, {}
+    for _, op in ipairs(ass.ops) do
+        if op.kind == "event" then event = {}
+        elseif op.kind == "pos" then event.x, event.y = op.args[1], op.args[2]
+        elseif op.kind == "an" then
+            event.align = op.args[1]
+            if event.align == 2 then labels[#labels + 1] = event end
+        elseif op.kind == "append" then event.label = op.text
+        elseif op.kind == "round_rect_cw" and event.align == 7 and op.args[1] == 0 then
+            event.rect = op.args; boxes[#boxes + 1] = event
+        end
     end
-    return result, labels, boxes
+    eq(#boxes, #labels, "one background per preview label")
+    eq(labels[#labels].label, "05:00", "time is the final preview row")
+    return {x = labels[#labels].x, chapter = #labels > 1 and labels[1].label or nil,
+        width = #labels > 1 and boxes[1].rect[3] - 10 or 0}, labels, boxes
 end
 
 function plain_cjk_and_utf8()

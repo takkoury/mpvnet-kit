@@ -191,26 +191,29 @@ local function instance(pid,order,startup_options)
 -- ENHANCEMENT SOURCE
             end)()
         elseif name=='modernz' then
-            local user_opts={scalewindowed=1.1,scalefullscreen=1,hidetimeout=1500,keeponpause='no',chapter_fmt='Chapter %s',timecurrent=true,timems=false,persistent_progress=false,showonpause=true}
-            local state={pause=false}
-            local settings_owner
-            local settings_owners={}
-            local settings_showonpause
-            local function set_time_styles(current,ms)
-                if current then state.tc_left_rem=not user_opts.timecurrent end
-                if ms then state.tc_ms=user_opts.timems end
+            -- Share the settings bus and media lifecycle. Rendering, input areas
+            -- and timers stay in ModernZ's own mpv double.
+            local osc = load_modernz({
+                scalewindowed=1.1, scalefullscreen=1, hidetimeout=1500, keeponpause='no',
+                chapter_fmt='Chapter %s', timecurrent=true, timems=false, persistent_progress=false,
+                showonpause=true, layout='default',
+            }, {
+                register_script_message=mp.register_script_message, register_event=mp.register_event,
+                add_key_binding=mp.add_key_binding, get_property_native=mp.get_property_native,
+                set_property_native=mp.set_property_native,
+                observe_property=function(property,kind,callback)
+                    if property=='user-data/mpvnet/settings-values' then
+                        mp.observe_property(property,kind,callback)
+                    end
+                end,
+            })
+            host.modernz_value=function(name) return osc.options[name or 'scalewindowed'] end
+            host.modernz_state=osc.state
+            host.modernz_manual_time=function()
+                osc.state.osd_dimensions={w=1280,h=720,aspect=1280/720}
+                osc.init()
+                osc.state.responsive.sources.time_codes.eventresponder.mbtn_left_up()
             end
-            local function apply_pause_policy() host.pause_policy=(host.pause_policy or 0)+1 end
-            local function visibility_mode() end
-            local request_init=function() host.modernz_inits=(host.modernz_inits or 0)+1 end
-            local request_tick=function() end
--- MODERNZ INTEGRATION
-            host.modernz_value=function(name) return user_opts[name or 'scalewindowed'] end
-            host.modernz_state=state
-            local ne={eventresponder={}}
--- MODERNZ TIME ACTION
-            host.modernz_manual_time=ne.eventresponder.mbtn_left_up
--- MODERNZ PROGRESS ACTION
         end
     end
     for _,name in ipairs(order or {'user_settings','subtitle_controls','modernz','settings_options'}) do host.load(name) end
