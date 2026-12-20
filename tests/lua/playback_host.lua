@@ -1,7 +1,7 @@
 -- Load the complete controller with its production modules. A single event
 -- may have listeners in several modules; keep them in registration order.
-local root = ...
-local bindings, events, hooks, observers = {}, {}, {}, {}
+local root, hooks = ...
+local bindings, events, observers = {}, {}, {}
 local actions = {}
 local props, messages, commands = {}, {}, {}
 local timers, duration = {}, nil
@@ -21,18 +21,14 @@ end
 local function emit(name, event)
     for _, fn in ipairs(events[name] or {}) do fn(event) end
 end
-local function change(name, value)
-    set(name, value)
+local function notify(name, value)
     for _, fn in ipairs(observers[name] or {}) do fn(name, value) end
 end
-function mp.add_hook(name, priority, fn)
-    hooks[name] = hooks[name] or {}
-    local previous = hooks[name][priority]
-    hooks[name][priority] = previous and function(...)
-        previous(...)
-        fn(...)
-    end or fn
+local function change(name, value)
+    set(name, value)
+    notify(name, value)
 end
+mp.add_hook = hooks.add
 function mp.add_key_binding(_, name, fn) bindings[name] = fn end
 function mp.register_event(name, fn) add(events, name, fn) end
 function mp.observe_property(name, _, fn) add(observers, name, fn) end
@@ -71,25 +67,42 @@ package.loaded['mp.utils'] = {
 }
 dofile(root .. '/scripts/playback-feedback.lua')
 
+local busy
+local function begin()
+    assert(not busy, 'previous playback hook has not continued')
+    busy = true
+end
+local function complete() busy = false end
+local function hook(name)
+    begin()
+    hooks.run(name, complete)
+end
 local function start(id, path)
+    begin()
     props.path, props['stream-open-filename'] = path, path
     props['playlist-pos'], props['playlist-playing-pos'], props['playlist-count'] = 0, 0, 1
     props['playlist/0/id'], props['playlist/0/filename'] = id, path
     change('idle-active', false)
     emit('start-file', {playlist_entry_id=id})
-    hooks.on_before_start_file[50]()
-    hooks.on_load[5]()
-    hooks.on_load[7]()
-    if hooks.on_load[9] then hooks.on_load[9]() end
-    if hooks.on_load[45] then hooks.on_load[45]() end
-    hooks.on_load[50]()
+    hooks.run('on_before_start_file', function()
+        hooks.run('on_load', complete)
+    end)
+end
+local function loaded()
+    begin()
+    hooks.run('on_preloaded', function()
+        emit('file-loaded')
+        complete()
+    end)
 end
 local function finish(reason)
-    hooks.on_unload[50]()
-    hooks.on_unload[60]()
-    emit('end-file', {reason=reason, playlist_entry_id=props['playlist/0/id']})
-    if hooks.on_after_end_file then hooks.on_after_end_file[60]() end
+    begin()
+    local id = props['playlist/0/id']
+    hooks.run('on_unload', function()
+        emit('end-file', {reason=reason, playlist_entry_id=id})
+        hooks.run('on_after_end_file', complete)
+    end)
 end
-return {mp=mp, props=props, bindings=bindings, hooks=hooks, messages=messages, actions=actions,
+return {mp=mp, props=props, bindings=bindings, hook=hook, messages=messages, actions=actions,
         timers=timers, duration=function() return duration end,
-        commands=commands, emit=emit, change=change, start=start, finish=finish}
+        commands=commands, emit=emit, change=change, notify=notify, start=start, loaded=loaded, finish=finish}

@@ -138,6 +138,20 @@ class RunnerContract(unittest.TestCase):
             powershell.assert_called_once()
             standard.assert_not_called()
 
+    def test_playback_core_requires_only_an_explicit_local_library(self):
+        self.assertEqual(runner.SUITES['playback-core'], ('test_playback_core.PlaybackCore',))
+        with patch.object(os, 'environ', {}), patch.object(runner, 'powershell_path') as powershell, \
+             patch.object(runner.shutil, 'which', return_value=None) as which:
+            with self.assertRaisesRegex(RuntimeError, 'MPVNET_TEST_LIBMPV'):
+                runner.preflight([], suites=['playback-core'])
+            os.environ['MPVNET_TEST_LIBMPV'] = 'relative.dll'
+            with self.assertRaisesRegex(RuntimeError, 'MPVNET_TEST_LIBMPV'):
+                runner.preflight([], suites=['playback-core'])
+            os.environ['MPVNET_TEST_LIBMPV'] = str(Path(__file__).resolve())
+            runner.preflight([], suites=['playback-core'])
+            powershell.assert_not_called()
+            which.assert_not_called()
+
     def test_launcher_compiler_is_required_only_for_suites_that_run_it(self):
         with patch.object(os, 'environ', {}), patch.object(runner, 'powershell_path'), \
              patch.object(runner.shutil, 'which', return_value='git'), patch.object(runner, '_preflight_legacy'):

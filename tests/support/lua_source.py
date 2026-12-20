@@ -8,12 +8,18 @@ def fragment(source, start, end):
     return source[first:source.index(end, first)]
 
 
+def playback_hooks():
+    """A fresh Lua hook registry for each isolated player."""
+    path = Path(__file__).resolve().parents[1] / 'lua/playback_hooks.lua'
+    return f'dofile({json.dumps(path.as_posix(), ensure_ascii=False)})'
+
+
 def playback_host():
     """Return a fresh mpv double with the complete playback controller loaded."""
     root = Path(__file__).resolve().parents[2]
     fixture = json.dumps((root / 'tests/lua/playback_host.lua').as_posix(), ensure_ascii=False)
     config = json.dumps((root / 'config').as_posix(), ensure_ascii=False)
-    return f'assert(loadfile({fixture}))({config})'
+    return f'assert(loadfile({fixture}))({config}, {playback_hooks()})'
 
 
 def feedback_module():

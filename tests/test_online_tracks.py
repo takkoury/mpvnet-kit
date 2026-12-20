@@ -4,7 +4,7 @@ import json
 import unittest
 
 from lua_runtime import load_lua51
-from support.lua_source import playback_host
+from support.lua_source import playback_hooks, playback_host
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,11 +14,11 @@ class OnlineTracks(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.lua = load_lua51()
-        module = (ROOT / 'config/script-modules/online-tracks.lua').read_text(encoding='utf-8')
+        module = json.dumps((ROOT / 'config/script-modules/online-tracks.lua').as_posix(), ensure_ascii=False)
         cases = (ROOT / 'tests/lua/online_tracks.lua').read_text(encoding='utf-8')
         result_path = json.dumps((ROOT / 'config/script-modules/ytdl-result.lua').as_posix())
         host = 'package.loaded.mp={command_native=function() return ' + result_path + ' end}\n'
-        cls.source = host + 'local M = (function()\n' + module + '\nend)()\n' + cases
+        cls.source = host + f'local hooks = {playback_hooks()}\nlocal M = dofile({module})\n' + cases
 
     def test_groups_and_native_tracks(self):
         self.lua.execute(self.source + '\ncheck_catalog()')

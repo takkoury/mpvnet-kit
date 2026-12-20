@@ -24,6 +24,7 @@ python -B dev-tools/run-tests.py --profile core --suite network
 | 旧 PowerShell 安装路径、旧版备份、旧收据维护、兼容窗口及旧启动入口 | `--suite installer-legacy` | 原 `install` 组的全部条件（见下文），并需 PATH 中的 powershell.exe 与 .NET Framework（含系统 csc）以执行旧启动和隐藏窗口检查 |
 | 常用设置、快捷键、用户配置保存及设置窗口 | `--suite settings` | Lua 5.1、Windows PowerShell（含 PATH）与 Framework/WPF 运行环境。合成存储和隐藏窗口 |
 | 网络选轨、回到网页、直播重进、点播恢复、在线队列及相关控制栏行为 | `--suite network` | 已有 Lua 5.1 共享库。使用合成站点响应与调用替身 |
+| 重载时的媒体身份、暂停、标记和断点恢复 | `--suite playback-core` | 已有宿主的 libmpv。生成静音样片，断流用例只监听本机回环地址 |
 | 控制栏、字幕、播放反馈、快捷键及队列的全部 Lua 回归 | `--profile lua` | Lua 5.1。真实 mpv 输入派发及视觉效果另行验收 |
 | 截图导出、播放列表、设置及其他 Windows helper 的全部回归 | `--profile helpers` | Windows PowerShell、Git 与固定旧发行历史、本地 .NET 10 SDK、Framework 4.7.2 引用程序集。Playlist 专用 libmpv 和证据目录 |
 
@@ -46,6 +47,19 @@ python -B dev-tools/run-tests.py --suite installer
 [便携版场景](fixtures/portable_lifecycle.cs)检查按所在目录管理、搬动和复制、原路径复用、无缓存修复与移除、跨实例占用、网页关联与快捷方式的归属，以及中断后的恢复。换盘用例用两个独立安装轮流使用同一目录模拟相同盘符。外壳测试另核验启动器从自身位置定位播放器和配置。实际移动介质、换电脑和 Windows 登记仍需在相应环境中验收。
 
 [旧版接续](fixtures/legacy_lifecycle.cs)从 0.7.0 和 M5 对应提交生成真实配置。浅克隆可用 `MPVNET_LEGACY_RELEASE_REPO` 指向包含历史的本地仓库。统一入口在固定历史缺失时拒绝启动。[撤回更新](fixtures/undo_update.cs)检查版本差异备份、原件、缺失组件补件和恢复边界。[网页切换](fixtures/web_switch.cs)检查不同安装的指向、取消预览、来源变化和中断恢复。每个生命周期测试使用独立的 Windows 互斥量，真实协议、系统设置及界面操作另在隔离机验收。
+
+### 真实核心重载回归
+
+修改重载、选轨、断点传递或播放钩子顺序时，在 Lua 回归外另跑以下检查。
+
+```powershell
+$env:MPVNET_TEST_LIBMPV = 'C:/path/to/libmpv-2.dll'
+python -B dev-tools/run-tests.py --suite playback-core
+```
+
+[PlaybackCore](test_playback_core.py) 每个场景在独立子进程中加载指定的播放核心，使用全新临时目录、合成 WAV 和空音视频输出。仅运行这一组合时无需额外的 Lua 库、SDK 或播放列表证据目录。使用与项目宿主一致的 64 位 Python 和带 Lua 支持的核心。
+
+[核心夹具](fixtures/playback_core.py) 通过真实脚本绑定请求重载。它核对同项、同路径新项、其他路径、退到空闲和再次暂停时的队列身份、Mark 与 A/B。在线选轨由[探针](lua/playback_core.lua)提供合成的取流信息和视频高度，实际重开与失败回退由核心和生产脚本执行。两项断流检查通过 `127.0.0.1` 随机端口中断传输，核对额外重开或空闲重试后的恢复位置、播放前进及自然结束后的正常重播。这些场景不验证公网服务、真实画质或窗口效果。
 
 ### 网络播放回归
 
@@ -205,7 +219,7 @@ python -B dev-tools/run-tests.py --profile core --profile lua --profile helpers 
 
 ## 维护测试辅助
 
-Lua 回归优先从完整模块或控制器入口驱动操作，检查公开状态、命令与反馈。[播放控制器夹具](lua/playback_host.lua)按注册顺序派发事件，允许同一事件有多个订阅者。[来源与取流准备](lua/network_open.lua)直接加载生产模块，模拟代理、短链和超时返回。在线选轨重开、错误回退与队列身份由完整控制器和选轨模块联动验证。测试替身不能代替真实播放器的时序验证。
+Lua 回归优先从完整模块或控制器入口驱动操作，检查公开状态、命令与反馈。[播放控制器夹具](lua/playback_host.lua)按注册顺序派发事件。[钩子夹具](lua/playback_hooks.lua)按优先级处理每个阶段，同优先级保留注册顺序，遇到 `defer()` 时等待对应的 `cont()`。[来源与取流准备](lua/network_open.lua)直接加载生产模块，模拟代理、短链和超时返回。在线选轨重开、错误回退与队列身份由完整控制器和选轨模块联动验证。真实时序另见[核心重载回归](#真实核心重载回归)。
 
 ModernZ 的局部测试用 [LuaSections](support/lua_sections.py) 定位唯一的代码行，按缩进取完整声明或回调。需要检查函数内部时先限定所属函数。修改纯注释不会影响定位，但重排语句、改名或调整缩进时仍可能需要同步测试。通用配置注入和其余片段夹具见 [lua_source.py](support/lua_source.py)。[lua_runtime.py](lua_runtime.py) 负责调用已有 Lua 5.1 库。
 

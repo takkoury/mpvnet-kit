@@ -1,6 +1,6 @@
 -- The real URL hooks with one controlled proxy/redirect request per open.
-local props, hooks, events = {}, {}, {}
-local pending, deferred, continued
+local props, events = {}, {}
+local pending, continued, active
 local mp = {
     get_property=function(name, default) return props[name] or default end,
     get_property_number=function(name, default) return props[name] or default end,
@@ -11,7 +11,7 @@ local mp = {
     get_property_bool=function(k) return props[k] end,
     get_opt=function(k) return props[k] end,
     register_event=function(name, fn) events[name]=fn end,
-    add_hook=function(name, priority, callback) hooks[name]=hooks[name] or {}; hooks[name][priority]=callback end,
+    add_hook=hooks.add,
     command_native_async=function(command, callback) pending={command=command, done=callback}; return 7 end,
     add_timeout=function(_, fn)
         local request = pending
@@ -38,17 +38,21 @@ local page = 'https://www.bilibili.com/video/BV1Qgyfz1ERa/'
 local episode = 'https://www.bilibili.com/bangumi/play/ep2687638'
 local season = 'https://www.bilibili.com/bangumi/play/ss129142'
 
+local function end_file()
+    active = nil
+    events['end-file']()
+end
+
 local function open(url, enabled, options)
+    local request = {}
+    active = request
     props = options or {} -- mpv restores per-file options when a file ends.
     events['start-file']()
     props.path = props.path or url
     props[stream], props['options/ytdl'] = url, enabled
-    pending, deferred, continued = nil, 0, 0
-    hooks.on_load[5]({
-        defer=function() deferred=deferred+1 end,
-        cont=function() continued=continued+1 end,
-    })
-    assert(deferred == (pending and 1 or 0) and continued == 0)
+    pending, continued = nil, 0
+    hooks.run('on_load', function() continued=continued+1 end, function() return active==request end)
+    assert(continued == (pending and 0 or 1))
 end
 
 local function finish(redirect)

@@ -31,7 +31,7 @@ function check_catalog()
 end
 
 function check_reload(user_moved)
-    local hooks, events, observers, messages, commands = {}, {}, {}, {}, 0
+    local events, observers, messages, commands = {}, {}, {}, 0
     local props={['user-data/mpv/ytdl/json-subprocess-result/stdout']='fixture',
         ['playlist-pos']=2, ['playlist/2/id']=8, ['playlist/2/filename']='page', path='page',
         ['time-pos']=130, seekable=true, pause=true, vid='auto', aid='auto'}
@@ -41,7 +41,7 @@ function check_reload(user_moved)
         register_script_message=function(k,fn) messages[k]=fn end,
         set_property_native=function(k,v) props[k]=v end,
         set_property=function(k,v) props[k]=v;return true end,
-        add_hook=function(k,p,fn) hooks[k..p]=fn end,register_event=function(k,fn) events[k]=fn end,
+        add_hook=hooks.add,register_event=function(k,fn) events[k]=fn end,
         osd_message=function() end, commandv=function(_,command,index)
             assert(command=='playlist-play-index' and index=='current')
             commands=commands+1;return true
@@ -70,21 +70,21 @@ function check_reload(user_moved)
     assert(commands==1)
     events['end-file']({reason='stop',playlist_entry_id=8})
     assert(not props[quality])
-    hooks.on_after_end_file60()
-    hooks.on_load9()
+    hooks.run('on_after_end_file')
+    hooks.run('on_load')
     assert(props['file-local-options/ytdl-format']:find('[height=720]',1,true))
     props['file-local-options/start']='42'
-    hooks.on_preloaded45()
+    hooks.run('on_preloaded')
     assert(tonumber(props['file-local-options/start'])==130 and props.pause)
     events['end-file']({reason='error',playlist_entry_id=8})
     if user_moved then props['playlist/2/id']=20 end
-    hooks.on_after_end_file60()
+    hooks.run('on_after_end_file')
     if user_moved then assert(commands==1);return end
     assert(commands==2)
-    hooks.on_load9()
+    hooks.run('on_load')
     assert(props['file-local-options/ytdl-format']:find('[height=1080]',1,true))
     events['end-file']({reason='error',playlist_entry_id=8})
-    hooks.on_after_end_file60()
+    hooks.run('on_after_end_file')
     assert(commands==2)
 end
 
@@ -108,9 +108,7 @@ function check_explicit_reload(h, action)
         h.start(id or 17, url)
     end
     local function loaded()
-        h.hooks.on_preloaded[45]()
-        h.hooks.on_preloaded[80]()
-        h.emit('file-loaded')
+        h.loaded()
         h.emit('playback-restart')
     end
     start(hd); loaded()
@@ -154,7 +152,7 @@ function check_explicit_reload(h, action)
 end
 
 function check_continuation()
-    local hooks, events, observers, commands = {}, {}, {}, 0
+    local events, observers, commands = {}, {}, 0
     local items = {{id=7,filename='one'},{id=31,filename='two'},{id=29,filename='three'}}
     local props = {playlist=items, ['time-pos']=130, seekable=true, vid='auto', aid='auto',
         ['audio-params/samplerate']=48000,['user-data/mpv/ytdl/json-subprocess-result/stdout']='fixture'}
@@ -164,12 +162,18 @@ function check_continuation()
         observe_property=function(k,_,fn) observers[k]=fn end,
         register_script_message=function() end, set_property_native=function(k,v) props[k]=v end,
         set_property=function(k,v) props[k]=v;return true end,
-        add_hook=function(k,p,f) hooks[k..p]=f end,register_event=function(k,f) events[k]=f end,
+        add_hook=hooks.add,register_event=function(k,f) events[k]=f end,
         osd_message=function() end,commandv=function(_,cmd,where)
             assert(cmd=='playlist-play-index' and where=='current');commands=commands+1;return true
         end}
     local state=M.new(mp,{parse_json=function() return episode end})
-    local function set_entry(i,formats,selected_video,selected_audio)
+    local result_key = 'user-data/mpv/ytdl/json-subprocess-result/stdout'
+    local late_extraction
+    -- Supply a result at the upstream extraction phase, after per-item format selection.
+    hooks.add('on_load', 10, function() if not late_extraction then props[result_key]='fixture' end end)
+    local function set_entry(i,formats,selected_video,selected_audio,late)
+        late_extraction = late
+        props[result_key] = nil
         local pos=i-1
         props['playlist-pos'],props['playlist-playing-pos']=pos,pos
         props.path=items[i].filename
@@ -179,13 +183,12 @@ function check_continuation()
         props['video-params/h']=selected_video.height
         props['file-local-options/start']='9'
         props['file-local-options/ytdl-format']='user-default'
-        hooks.on_load9()
+        hooks.run('on_load')
     end
     local function replay(i,formats,v,a)
         events['end-file']({reason='stop',playlist_entry_id=items[i].id})
         set_entry(i,formats,v,a)
-        hooks.on_load45()
-        hooks.on_preloaded45()
+        hooks.run('on_preloaded')
         events['playback-restart']()
     end
     local fs={hd,sd,en,ja}
@@ -195,7 +198,6 @@ function check_continuation()
     -- A video-only choice preserves the following episode's own default audio.
     local de=audio('de','de-DE','German')
     set_entry(2,{hd,sd,ja,de},hd,de)
-    hooks.on_load45()
     assert(commands==2)
     replay(2,{hd,sd,ja,de},sd,de)
     assert(props['file-local-options/ytdl-format']:find('de[language=de-DE]',1,true))
@@ -206,15 +208,16 @@ function check_continuation()
     replay(2,{hd,sd,ja,de},sd,ja)
     -- Different format IDs, missing language. Keep the voice for a later item.
     local other_sd=video('new-sd',720)
-    set_entry(3,{hd,other_sd,en},hd,en)
-    hooks.on_load_fail45()
+    set_entry(3,{hd,other_sd,en},hd,en,true)
+    assert(commands==3)
+    props[result_key]='fixture'
+    hooks.run('on_load_fail')
     assert(commands==4)
     replay(3,{hd,other_sd,en},other_sd,en)
     assert(props['file-local-options/ytdl-format']:find('new-sd[height=720]',1,true))
     assert(props['file-local-options/start']=='9')
     -- Missing height, available language. No resolution cap or carried seek.
     set_entry(1,{hd,en,ja},hd,en)
-    hooks.on_load45()
     assert(commands==5)
     replay(1,{hd,en,ja},hd,ja)
     assert(props['file-local-options/ytdl-format']:find('2-ja[language=ja]',1,true))
@@ -222,29 +225,28 @@ function check_continuation()
     -- matches both choices should play in one pass.
     items[1],items[3]=items[3],items[1]
     set_entry(3,fs,sd,ja)
-    hooks.on_load45();hooks.on_preloaded45()
+    hooks.run('on_preloaded')
     assert(commands==5 and props['file-local-options/ytdl-format']=='user-default')
     state.forget('audio')
     set_entry(2,fs,sd,en)
-    hooks.on_load45()
     assert(commands==5)
-    set_entry(1,fs,hd,en);hooks.on_load45()
+    set_entry(1,fs,hd,en)
     assert(commands==6)
     events['end-file']({reason='stop',playlist_entry_id=items[1].id})
     set_entry(1,fs,hd,en)
     events['end-file']({reason='error',playlist_entry_id=items[1].id})
-    hooks.on_after_end_file60()
+    hooks.run('on_after_end_file')
     assert(commands==7)
-    set_entry(1,fs,hd,en);hooks.on_load45();events['playback-restart']()
+    set_entry(1,fs,hd,en);events['playback-restart']()
     assert(props['file-local-options/ytdl-format']=='user-default')
-    set_entry(2,fs,hd,en);hooks.on_load45()
+    set_entry(2,fs,hd,en)
     assert(commands==8)
     replay(2,fs,sd,en)
     -- Removing the playing entry advances to a retained ID in the same queue.
     assert(state.switch('audio',japanese.row_id))
     replay(2,fs,sd,ja)
     table.remove(items,2)
-    set_entry(2,fs,hd,en);hooks.on_load45()
+    set_entry(2,fs,hd,en)
     assert(commands==10)
     replay(2,fs,sd,ja)
     local format=props['file-local-options/ytdl-format']
@@ -254,11 +256,11 @@ function check_continuation()
     observers['playlist-count']()
     items={items[3]};props.playlist=items
     observers['playlist-count']()
-    set_entry(1,fs,hd,en);hooks.on_load45()
+    set_entry(1,fs,hd,en)
     assert(commands==11)
     replay(1,fs,sd,ja)
     -- A separate load of an identical URL gets a new ID and normal defaults.
     items={{id=99,filename=items[1].filename}};props.playlist=items
-    set_entry(1,fs,hd,en);hooks.on_load45()
+    set_entry(1,fs,hd,en)
     assert(commands==11 and props['file-local-options/ytdl-format']=='user-default')
 end

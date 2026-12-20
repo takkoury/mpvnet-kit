@@ -62,7 +62,12 @@ function M.new(mp, resume_source, show_position, part_changed, playing_live)
         next_load = nil
         -- A cancelled replacement can reach idle without its own start-file.
         -- Keep completed error checkpoints (no phase) for an explicit retry.
-        if pending and pending.phase == 'queued' then pending = nil end
+        if pending and pending.phase == 'queued' then
+            -- The previous idle notification can arrive after a retry from
+            -- idle has already been accepted but before its start-file.
+            if pending.from_idle and mp.get_property_bool('idle-active') == false then return end
+            pending = nil
+        end
     end)
 
     mp.add_hook('on_preloaded', 80, function()
@@ -124,7 +129,7 @@ function M.new(mp, resume_source, show_position, part_changed, playing_live)
             end
         end
         if not matches(index, pending) then pending = nil; return end
-        pending.phase = 'queued'
+        pending.phase, pending.from_idle = 'queued', idle
         return index
     end
 

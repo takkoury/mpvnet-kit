@@ -4,7 +4,7 @@ from pathlib import Path
 import unittest
 
 from lua_runtime import load_lua51
-from support.lua_source import playback_host
+from support.lua_source import playback_hooks, playback_host
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,6 +21,71 @@ class NetworkPlayback(unittest.TestCase):
     def run_controller(self, case):
         self.lua.execute('local h = ' + playback_host() + '\n' + case, 'playback/controller')
 
+    def test_controller_runs_new_hooks_in_order_and_waits_for_continuations(self):
+        self.run_controller('''
+local trace, held = {}, nil
+local function record(label)
+    return function() trace[#trace+1] = label end
+end
+local add = h.mp.add_hook
+add('on_load', 8, record('eight'))
+add('on_before_start_file', 70, record('before'))
+add('on_load', 6, function(hook)
+    trace[#trace+1] = 'six'
+    add('on_load', 1, record('next load'))
+    hook:defer()
+    held = hook
+end)
+add('on_load', 6, record('peer'))
+add('on_load', -1, record('first'))
+add('on_preloaded', 99, record('preloaded'))
+h.mp.register_event('file-loaded', record('loaded'))
+add('on_unload', 51, record('unload'))
+h.mp.register_event('end-file', record('end'))
+add('on_after_end_file', 12, record('after'))
+h.start(17, 'clip.wav')
+assert(table.concat(trace, ',') == 'before,first,six')
+assert(not pcall(h.loaded))
+held:cont()
+assert(table.concat(trace, ',') == 'before,first,six,peer,eight')
+assert(not pcall(function() held:cont() end))
+h.loaded()
+h.finish('stop')
+assert(table.concat(trace, ',') == 'before,first,six,peer,eight,preloaded,loaded,unload,end,after')
+''')
+
+    def test_deferred_phases_cannot_be_overtaken_by_a_later_load_or_end(self):
+        self.run_controller('''
+local held, events = nil, {}
+local function hold(token)
+    token:defer()
+    held = token
+end
+for _, stage in ipairs({'on_preloaded','on_unload','on_after_end_file'}) do
+    h.mp.add_hook(stage, 12, hold)
+end
+h.mp.register_event('file-loaded', function() events[#events+1] = 'loaded' end)
+h.mp.register_event('end-file', function() events[#events+1] = 'ended' end)
+h.start(17,'a'); h.loaded()
+assert(#events == 0 and not pcall(h.finish, 'stop'))
+held:cont()
+h.finish('stop')
+assert(table.concat(events) == 'loaded' and not pcall(h.start, 18, 'b'))
+held:cont()
+assert(table.concat(events) == 'loadedended' and not pcall(h.start, 18, 'b'))
+held:cont()
+h.start(18,'b')
+''')
+
+    def test_deferred_redirect_precedes_queue_preparation(self):
+        self.check_share_link('''
+local key = 'user-data/mpvnet/web-queue-source'
+open(short..'?p=3', true, {['playlist-count']=1, ['playlist/0/id']=42})
+assert(pending and props[key]==nil)
+finish(page..'?p=2')
+assert(props[key].id==42 and props[key].part==3 and props[key].content_id=='BV1Qgyfz1ERa')
+''')
+
     def test_explicit_reload_only_restores_marks_to_its_own_entry(self):
         self.run_controller('''
 local p, key = h.props, h.bindings
@@ -34,30 +99,30 @@ local function unmarked()
     key['jump-mark']()
     assert(h.messages[#h.messages]=='尚无播放标记')
 end
-h.start(17, 'same.mp4'); h.emit('file-loaded'); mark()
+h.start(17, 'same.mp4'); h.loaded(); mark()
 p.pause=true; key.reload()
 assert(not p.pause)
-h.finish('stop'); h.start(17, 'same.mp4'); h.emit('file-loaded')
+h.finish('stop'); h.start(17, 'same.mp4'); h.loaded()
 assert(p['ab-loop-a']==0 and p['ab-loop-b']==19 and p['ab-loop-count']=='2')
 key['jump-mark']()
 local cmd=h.commands[#h.commands]
 assert(cmd[1]=='seek' and cmd[2]==7 and cmd[3]=='absolute+exact')
 -- Ordinary repeat of the same queue slot does not inherit a consumed request.
-h.finish('stop'); h.start(17, 'same.mp4'); h.emit('file-loaded'); unmarked()
+h.finish('stop'); h.start(17, 'same.mp4'); h.loaded(); unmarked()
 mark(); key.reload(); h.finish('stop')
-h.start(29, 'same.mp4'); p.pause=true; h.emit('file-loaded')
+h.start(29, 'same.mp4'); p.pause=true; h.loaded()
 unmarked(); assert(p.pause)
 ''')
 
     def test_interrupted_reload_does_not_unpause_another_load(self):
         self.run_controller('''
 local p = h.props
-h.start(17, 'first.mp4'); h.emit('file-loaded')
+h.start(17, 'first.mp4'); h.loaded()
 h.bindings.reload(); h.finish('stop')
-h.start(29, 'second.mp4'); p.pause=true; h.emit('file-loaded')
+h.start(29, 'second.mp4'); p.pause=true; h.loaded()
 assert(p.pause, 'another entry must keep its pause state')
 h.bindings.reload(); h.finish('stop')
-h.start(29, 'second.mp4'); h.change('pause', true); h.emit('file-loaded')
+h.start(29, 'second.mp4'); h.change('pause', true); h.loaded()
 assert(p.pause, 'the latest user pause wins')
 ''')
 
@@ -67,22 +132,22 @@ assert(p.pause, 'the latest user pause wins')
             with self.subTest(interruption=interruption):
                 self.run_controller('''
 local p=h.props
-h.start(17,'a'); h.emit('file-loaded')
+h.start(17,'a'); h.loaded()
 p['ab-loop-a']=2
 h.bindings.reload(); h.finish('stop')
 ''' + interruption + '''
-h.start(17,'a'); p.pause=true; h.emit('file-loaded')
+h.start(17,'a'); p.pause=true; h.loaded()
 assert(p.pause and p['ab-loop-a']=='no')
 ''')
 
     def test_rejected_reload_keeps_pause_and_has_no_late_effect(self):
         self.run_controller('''
 local p=h.props
-h.start(17,'a'); h.emit('file-loaded')
+h.start(17,'a'); h.loaded()
 p.reject=true; p.pause=true; p['ab-loop-a']=2
 h.bindings.reload()
 assert(p.pause and p['ab-loop-a']==2)
-h.finish('stop'); h.start(17,'a'); h.emit('file-loaded')
+h.finish('stop'); h.start(17,'a'); h.loaded()
 assert(p.pause and p['ab-loop-a']=='no')
 ''')
 
@@ -92,7 +157,7 @@ assert(p.pause and p['ab-loop-a']=='no')
             with self.subTest(change=change):
                 self.run_controller('''
 local p = h.props
-h.start(17, 'a'); h.emit('file-loaded')
+h.start(17, 'a'); h.loaded()
 p['playlist-count'], p['playlist/1/id'], p['playlist/1/filename'] = 2, 29, 'b'
 p.pause=true
 ''' + change + '''
@@ -102,22 +167,34 @@ assert(p.pause and #h.commands == count)
 ''')
 
     def test_idle_retry_can_still_open_a_surviving_entry(self):
+        self.check_idle_retry("h.change('idle-active',true)", '', 12)
+
+    def test_idle_retry_distinguishes_a_late_notification_from_a_real_stop(self):
+        self.check_idle_retry("p['idle-active']=true", """
+-- The core accepted the retry before Lua received the previous idle notification.
+p['playlist-pos'],p['idle-active']=0,false
+h.notify('idle-active', true)
+""", 12)
+        self.check_idle_retry("h.change('idle-active',true)", "h.change('idle-active',true)", None)
+
+    def check_idle_retry(self, before_retry, after_retry, expected):
         self.run_controller('''
 local p = h.props
 local url='https://media.test/clip.mp4'
-h.start(17,url); h.emit('file-loaded')
+h.start(17,url); h.loaded()
 p['demuxer-via-network'],p.seekable,p['rebase-start-time']=true,true,true
 p['end'],p.length,p.frames,p['play-direction']='none','none','all','forward'
 p['time-pos'],p.duration=12,90
 h.finish('error')
 p.path=nil; p.pause=true; p.playlist={{id=17}}
 p['playlist-playing-pos'],p['playlist-pos']=-1,-1
-h.change('idle-active',true)
+''' + before_retry + '''
 h.bindings.reload()
 local cmd = h.commands[#h.commands]
 assert(cmd[1]=='playlist-play-index' and cmd[2]==0 and not p.pause)
-h.start(17,url); h.hooks.on_preloaded[80]()
-assert(tonumber(p['file-local-options/start'])==12)
+''' + after_retry + '''
+h.start(17,url); h.hook('on_preloaded')
+assert(tonumber(p['file-local-options/start'])==''' + ('nil' if expected is None else str(expected)) + ''')
 ''')
 
     def test_reload_rechecks_the_playing_entry_when_loading_completes(self):
@@ -126,11 +203,11 @@ assert(tonumber(p['file-local-options/start'])==12)
             with self.subTest(changed=changed):
                 self.run_controller('''
 local p=h.props
-h.start(17,'a'); h.emit('file-loaded')
+h.start(17,'a'); h.loaded()
 p['ab-loop-a']=2
 h.bindings.reload(); h.finish('stop'); h.start(17,'a')
 ''' + changed + '''
-h.emit('file-loaded')
+h.loaded()
 assert(p['ab-loop-a']=='no')
 ''')
 
@@ -138,14 +215,14 @@ assert(p['ab-loop-a']=='no')
         self.run_controller('''
 local p=h.props
 local url='https://media.test/video.mp4'
-h.start(17,url); h.emit('file-loaded')
+h.start(17,url); h.loaded()
 p['demuxer-via-network'],p.seekable,p['rebase-start-time']=true,true,true
 p['end'],p.length,p.frames,p['play-direction']='none','none','all','forward'
 p['time-pos'],p.duration,p['eof-reached']=12,90,true
 h.bindings.reload(); h.finish('stop')
--- Stop may reach idle before start-file for the requested replacement.
-h.change('idle-active',true)
-h.start(17,url); h.hooks.on_preloaded[80]()
+-- An active reload was cancelled, even if idle is already over by delivery.
+h.notify('idle-active',true)
+h.start(17,url); h.hook('on_preloaded')
 assert(not p['file-local-options/start'])
 ''')
 
@@ -160,10 +237,10 @@ local source=p['user-data/mpvnet/web-queue-source']
 assert(source.id==17 and source.content_id=='YE7VzlLtp-4' and source.index==4)
 assert(p.path==original and p['playlist/0/filename']==original)
 assert(p['stream-open-filename']=='https://www.youtube.com/watch?v=YE7VzlLtp-4&t=12')
-h.emit('file-loaded')
+h.loaded()
 assert(p['user-data/mpvnet/web-resume-available'])
 h.finish('stop')
-h.start(18, 'local.mp4'); h.emit('file-loaded')
+h.start(18, 'local.mp4'); h.loaded()
 assert(not p['user-data/mpvnet/web-queue-source'] and not p['user-data/mpvnet/web-resume-available'])
 ''')
 
@@ -179,13 +256,13 @@ package.loaded['mp.utils'].parse_json=function() return data end
 p['user-data/mpv/ytdl/json-subprocess-result/stdout']='fixture'
 p['options/ytdl'],p.seekable,p['demuxer-via-network'],p['rebase-start-time']=true,true,true,true
 p['end'],p.length,p.frames,p['play-direction']='none','none','all','forward'
-h.start(17,page); h.emit('file-loaded')
+h.start(17,page); h.loaded()
 assert(p['file-local-options/start']=='8' and p['user-data/mpvnet/web-queue-source'].part==3)
 p['time-pos'],p.duration,p['eof-reached']=35,90,true
 h.bindings.reload(); h.finish('stop')
 p['file-local-options/start'],p['eof-reached']=nil,false
 data.id=bv..'_p'..''' + str(part) + '''
-h.start(17,page); h.hooks.on_preloaded[80]()
+h.start(17,page); h.hook('on_preloaded')
 local expected=data.id==bv..'_p3' and 35 or 8
 assert(tonumber(p['file-local-options/start'])==expected)
 if expected==8 then assert(h.messages[#h.messages]=='未能确认原分 P，沿用网页起点') end
@@ -548,7 +625,7 @@ assert(visible=='直播已结束' and fallback==visible)
 ''', 'playback/youtube-end')
 
     def check_share_link(self, cases):
-        self.lua.execute(f'local root = {self.config}\n' + self.opening + cases, 'playback/share-link')
+        self.lua.execute(f'local root, hooks = {self.config}, {playback_hooks()}\n' + self.opening + cases, 'playback/share-link')
 
     def test_catalog_hook_preserves_explicit_playlists_and_expands_standalone_pages(self):
         self.check_share_link('''
@@ -556,7 +633,6 @@ local key = 'user-data/mpvnet/web-queue-source'
 local function classify(url, list_path)
     open(url, true, {path=url, ['playlist-count']=1, ['playlist/0/id']=15,
         ['playlist/0/playlist-path']=list_path, ['file-local-options/ytdl-raw-options']={proxy=''}})
-    hooks.on_load[7]()
     return props[key]
 end
 local video = 'YE7VzlLtp-4'
@@ -729,18 +805,28 @@ assert(props[stream]=='next.mp4' and not props[start])
     def test_late_lookup_cannot_modify_the_next_load_of_the_same_url(self):
         self.check_share_link('''
 local youtube='https://youtu.be/YE7VzlLtp-4'
-for _,url in ipairs({short, youtube}) do
+local playlist='https://www.youtube.com/watch?v=YE7VzlLtp-4&list=PLtest&t=42'
+local queue='user-data/mpvnet/web-queue-source'
+for _,url in ipairs({short, youtube, playlist}) do
     open(url,true)
     local old=pending
-    open(url,true)
+    open(url,true,{['playlist-count']=1, ['playlist/0/id']=7})
     old.done(true,{status=0, stdout=url==short and page..'?t=8' or 'http://example.test:3128'})
-    assert(props[stream]==url and not props[start] and not props['file-local-options/http-proxy'])
+    assert(props[stream]==url and not props[queue] and not props[start] and not props['file-local-options/http-proxy'])
     assert(not pending.stopped and continued==1)
-    events['end-file']()
+    end_file()
     pending.done(true,{status=0, stdout=url==short and page..'?t=9' or 'http://example.test:3129'})
     assert(props[stream]==url and not props[start] and not props['file-local-options/http-proxy'])
     assert(continued==2)
 end
+-- If the second load completes, its own result and list must both survive.
+open(playlist,true)
+local old = pending
+open(playlist,true,{['playlist-count']=1, ['playlist/0/id']=7})
+old.done(true,{status=0, stdout='http://example.test:3128'})
+pending.done(true,{status=0, stdout='http://example.test:3129'})
+assert(continued==2 and props['file-local-options/http-proxy']=='http://example.test:3129')
+assert(props[queue].playlist_id=='PLtest' and props[queue].id==7)
 ''')
 
     def test_cdn_cid_belongs_to_its_input_not_a_later_queue_entry(self):
@@ -749,7 +835,7 @@ local season='https://www.bilibili.com/bangumi/play/ss129142'
 local cdn='https://v.bilivideo.com/'
 local function associated(file,referer,local_cid)
     props={cid='111'}
-    hooks.on_before_start_file[50]()
+    hooks.run('on_before_start_file')
     events['start-file']()
     props.path=cdn..file
     props['file-local-options/referrer']=referer
@@ -762,7 +848,7 @@ local function associated(file,referer,local_cid)
     assert(not origin.address(props.path))
     origin.capture(true)
     local page,_,cid=origin.web_target()
-    events['end-file']()
+    end_file()
     assert(not origin.address(props.path))
     return page,cid
 end
@@ -786,7 +872,7 @@ local function load(id, path, referrer, headers)
 end
 local function finish(id, expected, duration)
     local count = #messages
-    h.hooks.on_unload[50](); h.hooks.on_unload[60]()
+    h.hook('on_unload')
     clear() -- Core properties can disappear before end-file is delivered.
     h.emit('end-file', {reason='error', playlist_entry_id=id, file_error='loading failed'})
     assert(#messages==count+1 and messages[#messages]==expected and h.duration()==(duration or 4), messages[#messages])
@@ -856,7 +942,7 @@ for i,address in ipairs({'https://live.bilibili.com/19',url}) do
     props['end'],props.length,props.frames='none','none','all'
     props[key..'stdout']='input'
     package.loaded['mp.utils'].parse_json=function() return {id=id,live_status='is_live',extractor_key='Youtube'} end
-    h.emit('file-loaded')
+    h.loaded()
     h.bindings.reload()
     h.finish('stop')
     load(entry,address);finish(entry,retry)

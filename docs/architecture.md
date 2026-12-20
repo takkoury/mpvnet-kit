@@ -42,7 +42,7 @@ mpv 持有真实队列、轨道和缓存。yt-dlp 与 mpv 内置的 ytdl_hook �
 | 断点与直播重进 | [network-resume.lua](../config/script-modules/network-resume.lua)只保留本实例一个恢复目标，绑定原队列 ID 和网址。可定位且时长已知的直链保留中断位置，B 站普通投稿还需核对同一 BV 和分 P 的单视频提取结果。直播只保留队列身份，重进时由来源决定起点。 |
 | 直播诊断 | [live-playback.lua](../config/script-modules/live-playback.lua)为每次中断最多查询一次。[B 站房间](../config/script-modules/bilibili-live.lua)按房间号核对。YouTube 须由同一视频的 `is_live` 结果确认正在直播，查询复用本条的解析器和代理，最多等十二秒。恢复、换片或退出时取消查询。预定开播、未开播和回放不可用的错误行在卸载时按提取器和内容 ID 匹配。 |
 
-**显式重载。** [播放控制器](../config/scripts/playback-feedback.lua)只在核心接受重载命令后请求继续播放，后续暂停优先。非空闲时，命令发出前和 `file-loaded` 时都核对队列当前位置、实际播放位置与条目 ID。原队列 ID 和路径匹配时只恢复一次 Mark 和 A/B。第一帧前若再次重开同项，只有 [在线选轨](../config/script-modules/online-tracks.lua) 在 `on_load 9` 确认自动沿用或其单次回退时，才允许标记继续传递。它每次加载都将 `user-data/mpvnet/online-reopen` 设为该 ID 或 false，播放控制器在 `on_load 50` 核对。手动选轨、普通重播、进入空闲或换片都会终止传递。网络断点独立处理选轨引起的额外重开，空闲时撤销尚未启动的重载，保留失败后可主动重试的断点。
+**显式重载。** [播放控制器](../config/scripts/playback-feedback.lua)只在核心接受重载命令后请求继续播放，后续暂停优先。非空闲时，命令发出前和 `file-loaded` 时都核对队列当前位置、实际播放位置与条目 ID。原队列 ID 和路径匹配时只恢复一次 Mark 和 A/B。第一帧前若再次重开同项，只有 [在线选轨](../config/script-modules/online-tracks.lua) 在 `on_load 9` 确认自动沿用或其单次回退时，才允许标记继续传递。它每次加载都将 `user-data/mpvnet/online-reopen` 设为该 ID 或 false，播放控制器在 `on_load 50` 核对。手动选轨、普通重播、进入空闲或换片都会终止传递。网络断点独立处理选轨引起的额外重开。停止并进入空闲时，撤销尚未启动的重载，保留失败后可主动重试的断点。若用户从空闲发起重试，收到迟到的空闲通知时还要回读核心的当前状态，避免误撤销已经开始的重试。
 
 **来源关联。** [播放控制器](../config/scripts/playback-feedback.lua)绑定一次网络加载模块。该模块用 `capture` 在取流和加载完成时辨认来源，向复制地址、网页接续和断点恢复分别提供 `address`、`web_target` 和 `resume_source`。短链和代理结果必须同时匹配本次加载和输入地址。即使下一条网址相同，迟到的结果也不改动其选项。网络加载模块在单文件选项生效前记录进程继承的 CID。初始输入可使用启动时传入的值，后续输入须有本条提供的 CID，或仍与先前确认的媒体和来源相符。只保存当前来源关联，不保留请求头。
 

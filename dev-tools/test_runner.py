@@ -57,6 +57,7 @@ PROFILES = {
     ),
     'helpers': (
         'test_standard_shell.StandardShell', 'test_standard_lifecycle.StandardLifecycle',
+        'test_playback_core.PlaybackCore',
         'test_playlist_input.PlaylistInput',
         'test_playlist_files.PlaylistFiles',
         'test_playlist_input_build.PlaylistInputCompilation',
@@ -105,12 +106,13 @@ SUITES = {
         'test_track_selection.TrackSelection', 'test_playlist_input_controller.PlaylistInputController',
         'test_responsive_osc.ResponsiveOsc',
     ),
+    'playback-core': ('test_playback_core.PlaybackCore',),
 }
 REQUIREMENTS = {
     'core': 'Python 标准库；Git（源码文档清单）',
     'lua': 'MPVNET_TEST_LUA51：已有的 Lua 5.1 共享库',
     'helpers': ('Windows PowerShell（含 PATH）、Git 与固定旧发行历史、本地 .NET 10 SDK 与 Framework 4.7.2 引用；'
-                'MPVNET_TEST_LIBMPV、MPVNET_TEST_PLAYLIST_ARTIFACTS：仓外证据目录'),
+                  'MPVNET_TEST_LIBMPV：已有播放核心；MPVNET_TEST_PLAYLIST_ARTIFACTS：仓外证据目录'),
     'install': ('Windows PowerShell、Git 与固定旧发行历史；MPVNET_INSTALL_TARGET_ROOT、'
                 'MPVNET_LEGACY_ROOT/PACKAGE、MPVNET_MAINTENANCE_ROOT/PACKAGE、'
                 'MPVNET_USER_UPGRADE_ROOT/OLD_PACKAGE/NEW_PACKAGE'),
@@ -122,6 +124,7 @@ REQUIREMENTS = {
                          'MPVNET_USER_UPGRADE_ROOT/OLD_PACKAGE/NEW_PACKAGE'),
     'settings': 'Windows PowerShell（含 PATH）与 Framework/WPF 运行环境；MPVNET_TEST_LUA51',
     'network': 'MPVNET_TEST_LUA51；合成站点返回、播放器及浏览器调用替身',
+    'playback-core': 'MPVNET_TEST_LIBMPV：已有宿主的播放核心；使用独立的临时配置和合成音频',
 }
 OPTIONAL_SKIPS = {
     'test_media_info_data.MediaInfoDataTests.test_native_report_matches_default_mediainfo_inform': 'MPVNET_TEST_MEDIAINFO',
@@ -201,12 +204,14 @@ def preflight(profiles, *, suites=()):
             raise RuntimeError('无法加载指定的 Lua 5.1 库：' + str(error)) from error
     if 'test_user_shortcuts.UserShortcuts' in classes:
         _optional_file('MPVNET_NATIVE_INPUT_HELP')
-    if helpers or legacy:
+    # The isolated libmpv probe runs through Python without the Windows helpers.
+    windows_helpers = helpers - {'test_playback_core.PlaybackCore'}
+    if windows_helpers or legacy:
         powershell_path()
-    if helpers - standard and not shutil.which('powershell.exe'):
+    if windows_helpers - standard and not shutil.which('powershell.exe'):
         raise RuntimeError('所选 helper 测试需要 PATH 中可用的 powershell.exe')
     helper_root = _required('MPVNET_TEST_PLAYLIST_ARTIFACTS') if playlist_artifacts else None
-    if 'test_playlist_files.PlaylistFiles' in helpers:
+    if helpers.intersection(('test_playlist_files.PlaylistFiles', 'test_playback_core.PlaybackCore')):
         _required('MPVNET_TEST_LIBMPV')
         _optional_file('MPVNET_TEST_LIBMPV')
     if 'test_capture_single_format.CaptureOutputs' in helpers:
