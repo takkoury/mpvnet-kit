@@ -480,6 +480,118 @@ function open_failure_retires_request_and_cleans_partial_panel()
     assert(request.submit(0));eq(properties.sid,'no');preserve_unrelated()
 end
 
+function replacement_during_input_release_wins_over_pending_open()
+    local close = renderer.close
+    for _,name in ipairs({'select-tracks','select-history','select-watch-later','select-subtitle-line',
+            'select-binding','show-properties','menu','select-playlist'}) do
+        bindings['select-audio']()
+        local previous = request
+        renderer.close = function()
+            renderer.close = close
+            close()
+            bindings['select-subtitle']()
+        end
+        bindings[name]()
+        previous.close()
+        eq(request.kind,'subtitle');assert(opened);eq(previous.submit(0),false)
+        assert(request.submit(0));eq(properties.sid,'no')
+    end
+    eq(#messages,0);eq(#history_commands,0)
+end
+
+function superseded_open_failure_cannot_close_or_report_over_new_panel()
+    local open = renderer.open
+    for _,name in ipairs({'select-audio','select-history','select-watch-later','select-subtitle-line'}) do
+        local failed
+        renderer.open = function(options)
+            renderer.open = open
+            open(options)
+            failed = options
+            bindings['select-audio']()
+            return false,'obsolete startup failure'
+        end
+        bindings[name]()
+        failed.close()
+        if failed.retry then failed.retry() end
+        eq(failed.submit(0),false);eq(request.kind,'audio');assert(opened)
+        assert(request.submit(5));eq(#messages,0);eq(#history_commands,0)
+    end
+end
+
+function watch_later_reentrant_open_keeps_the_new_resume_observer()
+    local _,_,_,raw = watch_later_setup()
+    local open = renderer.open
+    renderer.open = function(options)
+        renderer.open = open
+        open(options)
+        bindings['select-watch-later']()
+        return true
+    end
+    bindings['select-watch-later']()
+    eq(#history_commands,1)
+    finish_watch_later(1,watch_later_reply('A',raw))
+    properties['resume-playback']=false;observers['resume-playback']()
+    assert(request.notice:find('已关闭进度恢复'));eq(#request.tracks,1)
+end
+
+function chapter_snapshot_belongs_to_the_request_that_read_it()
+    mp.get_property_native = function(name, fallback)
+        local previous = get(name, fallback)
+        if name == 'chapter-list' then
+            mp.get_property_native = get
+            properties[name] = {{time=10,title='New chapter'}}
+            bindings['select-chapter']()
+        end
+        return previous
+    end
+    bindings['select-chapter']()
+    eq(#requests,1);eq(request.kind,'chapter')
+    observers.chapter()
+    eq(#request.tracks,1);eq(request.tracks[1].title,'New chapter')
+    assert(request.submit(1));eq(properties.chapter,'0')
+end
+
+function media_change_during_track_validation_rejects_the_old_write()
+    bindings['select-audio']()
+    local previous = request
+    mp.get_property_native = function(name, fallback)
+        if name == 'track-list' then
+            mp.get_property_native = get
+            events['end-file']()
+            bindings['select-audio']()
+        end
+        return get(name, fallback)
+    end
+    eq(previous.submit(5),false);eq(#writes,0)
+    assert(request.submit(5));eq(properties.aid,'5')
+end
+
+function history_replacement_during_source_check_disallows_updates_and_new_commands()
+    history_setup()
+    local function switch_on_source_check()
+        mp.get_property = function(name, fallback)
+            if name == 'watch-history-path' then
+                mp.get_property = get
+                bindings['select-audio']()
+            end
+            return get(name, fallback)
+        end
+    end
+    local reply = {ok=true,content='first\n',hash=hash1}
+    bindings['select-history']()
+    switch_on_source_check()
+    finish_history(1,'Read',reply)
+    eq(request.kind,'audio');eq(request.tracks[1].type,'audio')
+    for index,action in ipairs({'submit','clear'}) do
+        bindings['select-history']()
+        finish_history(index+1,'Read',reply)
+        switch_on_source_check()
+        if action == 'submit' then eq(request.submit(request.tracks[1].id),false)
+        else request.clear(function(ok) eq(ok,false) end) end
+        eq(request.kind,'audio');eq(#history_loads,0);eq(#history_commands,index+1)
+    end
+end
+
 local function chapter_writes_only()
     eq(properties.aid,3);eq(properties.sid,1)
     eq(properties['secondary-sid'],2);eq(properties.mute,false);eq(properties.volume,83)

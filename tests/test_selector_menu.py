@@ -34,6 +34,7 @@ for _name in (
     'malformed_sources_cannot_add_rows_or_commands',
     'refresh_is_in_place_and_rejects_stale_and_never_presented_rows',
     'retirement_prevents_old_actions_and_can_open_child_inline',
+    'opening_and_closing_another_panel_during_release_invalidates_the_action',
     'failure_stays_in_chinese_and_uses_the_same_retryable_panel',
 ):
     setattr(SelectorMenu, 'test_' + _name, _case(_name))

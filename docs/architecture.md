@@ -100,13 +100,17 @@ mpv 持有真实队列、轨道和缓存。yt-dlp 与 mpv 内置的 ytdl_hook �
 
 ### 轨道、章节与音频设备选择器
 
-[track-selector.lua](../config/script-modules/track-selector.lua)共用Lua/ASS绘制、搜索与临时输入；[track-selection.lua](../config/scripts/track-selection.lua)单实例持有面板类型、媒体／会话代次及aid或sid提交。独立轨道面板与“全部轨道”共用当前轨道的判断。选轨属性为 `auto` 时，从 `current-tracks` 取实际轨道 ID，显示和提交时使用同一规则。音轨只读 audio 轨，普通字幕排除弹幕；提交前重新验证轨道ID，id=0或再次选中当前轨都写对应属性no，不改mute、volume、audio-device、secondary-sid或配置文件。
+[track-selector.lua](../config/script-modules/track-selector.lua) 负责 Lua/ASS 绘制、搜索与临时输入。[track-selection.lua](../config/scripts/track-selection.lua) 统一管理屏幕内选择器。每次打开都由 `begin_session` 先使旧回调失效，再清理旧面板并释放输入。快照、轨道与设备的 ID 映射、刷新和清理回调都属于本次会话。`open_selector` 核对会话身份后才打开面板。打开失败只清理本次请求，重试、提交和刷新也只接受当前面板的回调。
+
+主菜单、快捷键、属性和播放列表要先释放输入再执行动作。`close_selector` 为这次关闭保留独立身份，后续用 `still_idle` 确认期间没有其他面板接手。即使新面板随即关闭，旧动作也不能继续。`start-file`、`end-file` 和 `shutdown` 会关闭面板，并使待执行的动作失效。各面板自行决定如何结束后台工作。已发出的历史清空请求继续执行，字幕行面板则取消自己启动的提取任务。
+
+独立轨道面板与“全部轨道”共用当前轨道的判断。选轨属性为 `auto` 时，从 `current-tracks` 取实际轨道 ID，显示和提交时使用同一规则。音轨只读 audio 轨，普通字幕排除弹幕；提交前重新验证轨道ID，id=0或再次选中当前轨都写对应属性no，不改mute、volume、audio-device、secondary-sid或配置文件。
 
 `track_selection/select-chapter`复用同一面板实例和输入，章节采用38高单行与右对齐起始时间，不显示关闭轨道项。UI条目id为原chapter-list索引+1，提交写0基chapter，重复选择当前章仍写入以回到章首。控制层保留章节time/title顺序快照，列表通知不自动把新条目映射给旧输入；提交发现任何变化时先刷新快照和面板、返回重选提示，下一次明确选择才可提交。chapter观察更新当前标记，duration只改变时间格式，媒体切换使旧回调失效；不改变原上一／下一章或时间轴预览行为。
 
 `track_selection/select-device`复用单行布局，只展示设备名称，完整name按需显示。控制层以audio-device-list的name为真实身份，为本次会话分配不复用的正整数UI id；重排保持映射，提交前重查name存在。description优先用于显示、缺失时显示name，auto明确显示自动选择；同名描述用唯一后缀区分。只写本实例audio-device，重复选择不切no；setter与回读校验不等于实际输出声音已验证。设备列表及配置属性变化刷新，已选name缺失时显示notice，不自动选择替代设备，不合成列表中不存在的auto。全局默认输出及用户配置不归该控制器所有。
 
-`track_selection/select-audio`与`select-subtitle`共用一个按需加载的面板实例；打开新类型或重复打开先使旧回调失效再关闭，防止同步close回调退休新会话。`subtitle_controls/select`保留为转发入口，原循环／显隐／调整逻辑不变。start-file／end-file／shutdown关闭面板，track-list及当前类型对应的aid／sid变化刷新。音轨仅增加数据展示，不复制输入编辑器；四列元信息整组靠左，首尾列左对齐、位于两条竖线之间的格式／声道列居中，与字幕格式列对齐规则一致。按完整轨道集合确定有上限的紧凑列宽，搜索／滚动不改变列位置，竖线两侧使用统一留白，不均分或撑满整行。完整标题／采样率／码率／标记可停留或键盘聚焦查看。
+`track_selection/select-audio` 与 `select-subtitle` 共用一个按需加载的面板实例。`subtitle_controls/select`保留为转发入口，原循环／显隐／调整逻辑不变。`track-list` 及当前类型对应的 `aid` 或 `sid` 变化时刷新面板。音轨仅增加数据展示，不复制输入编辑器；四列元信息整组靠左，首尾列左对齐、位于两条竖线之间的格式／声道列居中，与字幕格式列对齐规则一致。按完整轨道集合确定有上限的紧凑列宽，搜索／滚动不改变列位置，竖线两侧使用统一留白，不均分或撑满整行。完整标题／采样率／码率／标记可停留或键盘聚焦查看。
 
 现有mp.input.select由console固定渲染并强制单行，不能承接已确认双行条目；经能力检查和用户明确同意后采用独立渲染。面板只在打开期间启用自己的exclusive输入section，临时借用input-ime、cursor-autohide与window-dragging，关闭时仅在属性仍为自己的值时恢复。控制台打开时立即释放面板输入与绘制，IME旧值延后到控制台关闭再按所有权条件恢复，避免跨脚本观察次序覆盖控制台输入。
 
@@ -124,7 +128,7 @@ mpv 持有真实队列、轨道和缓存。yt-dlp 与 mpv 内置的 ytdl_hook �
 
 全部轨道绘制复用各类型原有双行布局及元信息列宽。分类与搜索组合过滤，组标题不参与选择；一块有高度上限的列表按逻辑像素滚动，绘制及鼠标命中裁切到视口，当前组标题置顶并由下一组推出。键盘移动跳过标题且保持目标行可见，Tab进入分类后左右键切换。筛选或搜索变化回到顶部，重新打开清空查询并恢复全部；普通单类型选择器保持原有行索引滚动。稳定动作`tools.selector-tracks`转到新入口，原生旧命令保留语义别名。
 
-`track_selection/select-history`继续使用同一输入与媒体／会话代次，异步加载历史时显示加载态；关闭、切媒体或切换选择器后，旧读取回调不得更新新面板。稳定动作`file.history`与文件菜单转向该入口，ModernZ中旧精确`select/select-watch-history`选项同样兼容；受管标题右键仍打开媒体路径，保留原原生命令的语义别名。历史不是轨道当前状态，不按最新条目伪造当前标记；选择仍提交原始路径的plain loadfile，由播放器决定加载与进度恢复。
+`track_selection/select-history` 在异步读取期间显示加载状态。关闭、切媒体或切换选择器后，旧读取回调不得更新新面板。稳定动作`file.history`与文件菜单转向该入口，ModernZ中旧精确`select/select-watch-history`选项同样兼容；受管标题右键仍打开媒体路径，保留原原生命令的语义别名。历史不是轨道当前状态，不按最新条目伪造当前标记；选择仍提交原始路径的plain loadfile，由播放器决定加载与进度恢复。
 
 [history-data.lua](../config/script-modules/history-data.lua)读取当前`watch-history-path`及`select`的日期／去重选项，按文件逆序解析JSON行并按完整路径去重（可由已有选项关闭）。展示使用会话内不复用的正整数ID，完整路径保留给查找和延迟提示，同名条目增加父目录短名。提交前重新核对配置路径和原始字节快照；变化则刷新并要求重选，不把旧ID指向新行。坏行跳过并提示，非法时间格式回落默认格式；缺失、未启用和读取失败分别展示，不自动开启记录。
 
@@ -138,7 +142,7 @@ mpv 持有真实队列、轨道和缓存。yt-dlp 与 mpv 内置的 ytdl_hook �
 
 LRC沿原生按整数秒定位，清理HTML/ASS文本格式及绘图，按时间排序，同秒不同文本保留出现顺序、相同文本去重，逐行绑定时间防错配。列表当前标记是time-pos减当前sub-delay之前的参考行，不承诺字幕此刻可见；首批定位到参考附近，后续标记更新保留搜索/滚动/提示。提交重查来源，使用最新延迟；纯音频或静态画面沿原生加0.1秒，负目标夹到0以避免mpv从片尾倒算。取消不seek，不改字幕轨或显隐。
 
-提取最多30秒、8MiB输出和10000行，超限拒绝不把截断内容作为完整列表。无主字幕、图形字幕、空文本、缺FFmpeg、读取失败分别反馈；不增加OCR。关闭、切主字幕/媒体或新面板取消自有任务和计时器，代次与任务身份同时屏蔽过期回调；time-pos/sub-delay观察只在面板期存在。可观察的本地文件元数据变化会刷新，远端同地址内容变化及同元数据本地替换无法可靠识别；HTTP(S) 输入沿用当前条目不含凭据的 HTTP 代理。本地字幕文件不传代理，不追加转发凭据。
+提取最多30秒、8MiB输出和10000行，超限拒绝不把截断内容作为完整列表。无主字幕、图形字幕、空文本、缺FFmpeg、读取失败分别反馈；不增加OCR。关闭、切主字幕/媒体或新面板取消自有任务和计时器，同时校验会话和任务身份以屏蔽过期回调；time-pos/sub-delay观察只在面板期存在。可观察的本地文件元数据变化会刷新，远端同地址内容变化及同元数据本地替换无法可靠识别；HTTP(S) 输入沿用当前条目不含凭据的 HTTP 代理。本地字幕文件不传代理，不追加转发凭据。
 
 `track_selection/select-binding`替代执行式快捷键选择器，与设置中心的绑定编辑用途分开。[bindings-data.lua](../config/script-modules/bindings-data.lua)读取本实例input-bindings，按原生规则在priority>=0的条目中，每键优先强绑定、同强弱时取较高优先级；胜出ignore或非法命令遮住弱项而不提供可执行行。快照按键排序，行ID只在本次面板有效，名称可使用快捷键模型的静态中文标签，未知动作显示原命令；标签不重写执行目标，命令与键名均可查找。
 

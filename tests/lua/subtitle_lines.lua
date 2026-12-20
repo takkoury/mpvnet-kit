@@ -329,6 +329,42 @@ function changes_reject_previous_row_ids_and_reread()
     eq(#commands,5)
 end
 
+function interrupted_marker_setup_cannot_leave_a_stale_observer()
+    fixture()
+    local observe = mp.observe_property
+    mp.observe_property = function(name, kind, fn)
+        observe(name, kind, fn)
+        if name == 'time-pos' then
+            mp.observe_property = observe
+            bindings['select-subtitle-line']()
+        end
+    end
+    open_lines()
+    eq(#commands,1)
+    succeed(1,'[00:06.00]当前')
+    properties['sub-delay'] = 2
+    observers['sub-delay']()
+    eq(request.current_id,0)
+    renderer.close()
+    eq(observers['time-pos'],nil);eq(observers['sub-delay'],nil)
+end
+
+function replacement_during_extraction_start_cancels_only_the_old_job()
+    fixture()
+    local start = mp.command_native_async
+    mp.command_native_async = function(spec, done)
+        mp.command_native_async = start
+        local old = start(spec, done)
+        bindings['select-subtitle-line']()
+        return old
+    end
+    open_lines()
+    eq(#commands,2);eq(#aborts,1);eq(aborts[1],1)
+    succeed(1,'[00:06.00]上一请求');eq(#request.tracks,0)
+    succeed(2,'[00:06.00]当前请求');eq(request.tracks[1].title,'当前请求')
+    assert(timers[1].killed and timers[2].killed)
+end
+
 function cancel_timeout_and_media_retirement_abort_their_own_jobs()
     fixture()
     open_lines()

@@ -50,5 +50,11 @@ class SubtitleLines(unittest.TestCase):
     def test_changes_reject_previous_row_ids_and_reread(self):
         self.run_case('changes_reject_previous_row_ids_and_reread')
 
+    def test_interrupted_marker_setup_cannot_leave_a_stale_observer(self):
+        self.run_case('interrupted_marker_setup_cannot_leave_a_stale_observer')
+
+    def test_replacement_during_extraction_start_cancels_only_the_old_job(self):
+        self.run_case('replacement_during_extraction_start_cancels_only_the_old_job')
+
     def test_cancel_timeout_and_media_retirement_abort_their_own_jobs(self):
         self.run_case('cancel_timeout_and_media_retirement_abort_their_own_jobs')

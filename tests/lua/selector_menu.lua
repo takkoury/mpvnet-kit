@@ -227,6 +227,19 @@ local function retirement_prevents_old_actions_and_can_open_child_inline()
     events.shutdown(); eq(opened, false)
 end
 
+local function opening_and_closing_another_panel_during_release_invalidates_the_action()
+    setup_all()
+    local menu = open_menu()
+    close_hook = function()
+        close_hook = nil
+        bindings['select-audio']()
+        renderer.close()
+    end
+    -- Input is free again, but the pending action no longer owns it.
+    eq(menu.submit(4), false); eq(opened, false); eq(#commands, 0); eq(#messages, 0)
+    eq(open_menu().submit(4), true); eq(#commands, 1)
+end
+
 local function failure_stays_in_chinese_and_uses_the_same_retryable_panel()
     module_missing = true
     local menu = open_menu()
