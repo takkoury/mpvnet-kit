@@ -16,8 +16,9 @@ mpv.net 承载播放器窗口、原生菜单和 libmpv；`config/` 安装到播�
 | 截图与片段 | [capture-controls.lua](../config/scripts/capture-controls.lua)以 `-PayloadPath` 调用 [capture-media.ps1](../config/helpers/capture-media.ps1)，将结果发布给控制栏 | Lua 持有 A/B、媒体代次、忙状态、所选格式和最近结果；helper 管理本次输出、FFmpeg 及临时文件；[单格式导出](../tests/test_capture_single_format.py) |
 | 画面增强 | [enhancement-controls.lua](../config/scripts/enhancement-controls.lua)接收 `set-preset`，发布 `user-data/mpvnet/enhancement` | 实例保留选择，每个媒体重新捕获基准；写入受控属性失败时尝试回滚；[增强回归](../tests/test_enhancement_controls.py) |
 | 外部组件与本机路径 | [mpvnet-paths.lua](../config/script-modules/mpvnet-paths.lua)读取可选路径；[thumbfast.lua](../config/scripts/thumbfast.lua)管理缩略图子进程；[弹幕入口](../config/scripts/bilibiliAssert/main.lua)调用随包转换器 | 本机路径文件属于用户；缩略图及弹幕任务由各自组件清理，弹幕使用独立副字幕轨；[弹幕转换](../tests/test_danmaku.py)，第三方边界见 [LICENSES](../LICENSES.md) |
-| 安装与恢复 | [Inno Setup 向导](../src/inno-installer/setup.iss)、[展开包窗口](../tools/installer.ps1)和 [maintain.ps1](../tools/maintain.ps1)共用 [maintenance.psm1](../tools/maintenance.psm1)，复用目录识别、安装、旧版备份与恢复模块 | 安装包 manifest、目标 receipt、备份和未完成操作日志分别保存包内容、安装身份与恢复状态；[目标识别](../tests/test_install_targets.py)、[旧版备份](../tests/test_legacy_backup.py)、[维护事务](../tests/test_maintenance.py)、[用户状态保留](../tests/test_user_settings_upgrade.py) |
-| 构建与发行准备 | [build-portable-release.py](../dev-tools/build-portable-release.py) 生成完整离线 EXE。[build-package.py](../dev-tools/build-package.py) 和 [prepare-release.py](../dev-tools/prepare-release.py) 生成配置包及测试 ZIP | [package-map.json](../dev-tools/package-map.json) 列出随包文件，[package_lib.py](../dev-tools/package_lib.py) 校验路径、预编译资产和文档。上游附件另按固定摘要校验，见[安装与恢复](#安装与恢复)和[构建回归](../tests/test_package_build.py) |
+| 标准安装、加装与便携安装 | 默认 WPF 窗口与命令行共用 [SetupEngine](../src/installer/Core/SetupEngine.cs)。[Operation](../src/installer/Core/Operation.cs) 核对计划，[Transaction](../src/installer/Core/Transaction.cs) 提交或恢复 | [安装记录](../src/installer/Core/Installation.cs)保存实例和文件归属。检查更新、撤回、外壳及旧版加装，用 [`--suite installer`](../tests/README.md#标准安装加装与便携安装) |
+| 旧版配置维护 | [Inno Setup 向导](../src/inno-installer/setup.iss)、[展开包窗口](../tools/installer.ps1)和 [maintain.ps1](../tools/maintain.ps1) 共用 [maintenance.psm1](../tools/maintenance.psm1) | 旧收据、备份和未完成操作由原维护程序处理。用 [`--suite installer-legacy`](../tests/README.md#安装维护条件) 检查目标识别、旧版备份、维护事务和用户设置保留 |
+| 构建与发行准备 | [build-portable-release.py](../dev-tools/build-portable-release.py) 生成完整离线 EXE。[build-portable-zip.py](../dev-tools/build-portable-zip.py) 从同次安装生成的便携版创建可直接运行的 ZIP。[build-package.py](../dev-tools/build-package.py) 和 [prepare-release.py](../dev-tools/prepare-release.py) 用于配置包及测试 ZIP | [package-map.json](../dev-tools/package-map.json) 列出随包文件，[package_lib.py](../dev-tools/package_lib.py) 校验路径、预编译资产和文档。上游附件另按固定摘要校验，见[安装与恢复](#安装与恢复)和[构建回归](../tests/test_package_build.py) |
 
 ## 配置与状态所有权
 
@@ -235,12 +236,20 @@ JSON 请求校验、路径检查及原子写入由 [user-preferences-storage.cs]
 
 ## 安装与恢复
 
+### 运行文件与旧版接续
+
+[构包清单](../dev-tools/package-map.json)定义本版文件。[历史路径基线](../dev-tools/legacy_runtime.py)记录 0.7.0 的 84 项和 M5 的 13 项增量，供配置包和完整包在写入前核对。改名也可能使旧路径失去覆盖。新增文件只需更新本版清单。个人设置、本机路径、默认播放历史 `watch_history.jsonl`、播放进度和运行缓存不随包导出。
+
+[旧版接续](../src/installer/Core/LegacyInstallation.cs)要求加装期间持续覆盖原有运行文件，以免旧脚本与新脚本同时加载。退役文件前要明确何时恢复被接管的原件。历史集合由[真实旧版夹具](../tests/support/legacy_fixtures.py)复核。已生成的旧包仍按自身清单校验。
+
 ### 标准安装与维护
 
 WPF 安装器是独立的 Windows x64 程序，也是完整 EXE 的默认构建入口，支持标准、加装与便携三种方式。用户操作见[安装指南](installation.md)，构建与参数见[开发说明](../CONTRIBUTING.md)。以下分工也适用于再次运行离线安装包和 Windows 应用列表调起的维护程序。
 
 - [构建器](../dev-tools/standard_package.py)复用完整包白名单、上游摘要和确定性 ZIP。先生成不含载荷的维护程序，再将其原始字节嵌入同源安装器，后附 ZIP 和定位字段。[包读取器](../src/installer/Package/PackageBundle.cs)持有只读文件句柄，默认按编译时固定的完整 ZIP 摘要、清单及路径规则核对内容。撤回更新及后续补件可按已经记录的上版大小、完整 ZIP 摘要和版本核对另一份载荷。手选的匹配安装包只提供数据，不运行其中的程序。摘要用于一致性检查，不能替代发行签名。
 - [应用入口](../src/installer/Program.cs)将窗口与无人值守请求都交给 [SetupEngine](../src/installer/Core/SetupEngine.cs)。[窗口](../src/installer/UI/SetupWindow.cs)持有草稿、对话框、进度和导航。[Operation](../src/installer/Core/Operation.cs)核对当前安装、目标、归属、缓存和所选范围，产生可展示的计划。执行前取得当前用户的标准安装锁，重算并比较计划。单项修改不代替修复，不补写与用户选择无关的登记。
+- `Operation.RecordChange` 标记实际需要执行的动作。`ChangeDescriptions` 提供预览说明，补充说明本身不触发执行。锁内复核仍按计划身份进行，未完成操作走原有的恢复判断。
+- [安装记录](../src/installer/Core/Installation.cs)中的 `Part` 数值也写入原件及撤回记录。Base、Ffmpeg、Python、Online、Web、Desktop、StartMenu 的编号固定为 0 至 6。[便携 ZIP 校验器](../dev-tools/portable_zip.py)独立核对公开便携版使用的前四项。
 - [%LOCALAPPDATA% 下的状态](../src/installer/Core/Storage.cs)放在 `mpvnet-kit/standard/`。独立的 `installation.json` 记录实例、位置、文件摘要、组件选择及可清理的目录和登记键。安装根下 `player/portable_config/.mpvnet-kit-install.json` 只向旧版“关于”和更新检查提供身份信息，包含标准实例编号，不具备旧维护脚本需要的备份链。标准安装每次维护核对两处身份，移动、重用旧目录或缺失标记时停止。保留配置卸载后，`retained.json` 只用于核实先前位置与可继承的空目录归属。
 - [Payload](../src/installer/Core/Payload.cs)把原版播放器放入 `player/`，运行配置放入旁边的 `portable_config/`，排除示例。FFmpeg、Python 和 Deno 使用配置目录中的 `kit-tools/`，选装网络解析时专用 `yt-dlp.exe` 始终放在配置目录。标准版不会接管 PATH 中的独立工具。未变更的归档仅在归档摘要和现有成员均通过核对时复用。当前版本 ZIP 按摘要保存在 `packages/`，提交新版本后才释放旧缓存。卸载可在缺少完整包时完成。
 - [WindowsShell](../src/installer/Shell/WindowsShell.cs)生成当前用户的应用登记、文件类型候选入口和快捷方式。只添加可选处理程序，不写入 Windows 的 UserChoice。标准版用专属 ProgID、Capabilities 与 OpenWithProgids 登记候选，命令为带引号的播放器绝对路径和单个带引号的 `"%1"`。不占用上游同名的 `Applications\mpvnet.exe`。标准版和便携版的快捷方式直接指向播放器。安装完成页启动时仍检查播放器和核心摘要。原生进程按 mpv.net 规则读取环境和配置，安装或更新预览检测到其他 `MPVNET_HOME` 时提示，不修改变量。自愿启用网页功能时，官方 Handler、运行库和专用映射放在标准安装的 `web/`，按所选站点生成指南。已有网页关联时默认保留当前指向，切换另行核实。

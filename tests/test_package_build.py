@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 import zipfile
 
 from support.dev_imports import package_lib, package_zip, stage_package
+from legacy_runtime import LEGACY_RUNTIME_PATHS, check_legacy_runtime_coverage
 from portable_release import (
     DESCRIPTOR, INNO_LANGUAGE, INNO_LOCK, INNO_SCRIPT, INNO_SOURCES, PLAYER_LAUNCHER, WEB_PLAYER, build_portable_release,
 )
@@ -33,6 +34,77 @@ class PackageBuild(unittest.TestCase):
         for item in files:
             if item['component'] == 'documentation-media':
                 self.assertIn(f"`{item['destination']}`", notices)
+
+    def test_legacy_runtime_baseline_matches_pinned_historical_paths(self):
+        # These path-only fingerprints were derived independently from git
+        # archive of the two accepted legacy receipts. The installation fixtures
+        # also compare the paths with the actual archived historical files.
+        expected = {
+            '0.7.0': (84, '1980efc7552c156aca2b0f3a43446020658a4a098a2c83562ff9ad30e474467c'),
+            '0.7.1': (97, 'bc4771881918d6199681fba479c9abcb359474ce875a5ccdeb4ce19e25cb9b3b'),
+        }
+        actual = {}
+        for version, paths in LEGACY_RUNTIME_PATHS.items():
+            data = ('\n'.join(sorted(paths)) + '\n').encode()
+            actual[version] = (len(paths), hashlib.sha256(data).hexdigest())
+        self.assertEqual(actual, expected)
+        installer = (ROOT / 'src/installer/Core/LegacyInstallation.cs').read_text(encoding='utf-8')
+        accepted = set(re.findall(r'\bversion\s*==\s*"([0-9.]+)"', installer))
+        self.assertEqual(set(LEGACY_RUNTIME_PATHS), accepted)
+
+    def test_source_build_rejects_retired_paths_before_writing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            mapping = json.loads((ROOT / 'dev-tools/package-map.json').read_text(encoding='utf-8'))
+            # A path shared by both versions is renamed and another introduced
+            # in M5 is removed from the source map completely.
+            common = 'config/scripts/modernz.lua'
+            m5 = 'config/script-modules/online-tracks.lua'
+            mapping['files'] = [item for item in mapping['files'] if item['destination'] != m5]
+            for item in mapping['files']:
+                if item['destination'] == common:
+                    item['destination'] = common + '.example'
+            spec = root / 'map.json'
+            spec.write_text(json.dumps(mapping), encoding='utf-8')
+            destination = root / 'package'
+            for apply in (False, True):
+                with self.subTest(apply=apply):
+                    with self.assertRaisesRegex(ValueError, 'legacy add-on runtime coverage missing') as failure:
+                        stage_package(ROOT, destination, spec, apply=apply)
+                    self.assertIn(common + ' (0.7.0, 0.7.1)', str(failure.exception))
+                    self.assertIn(m5 + ' (0.7.1)', str(failure.exception))
+                    self.assertFalse(destination.exists())
+
+    def test_legacy_runtime_paths_match_installer_selection(self):
+        paths = set(LEGACY_RUNTIME_PATHS['0.7.1'])
+        paths.remove('config/mpv.conf')
+        check_legacy_runtime_coverage(ROOT, paths | {'config/MPV.CONF', 'config/future.lua'})
+        # The WPF ZIP scan requires an exact config/ prefix and skips examples.
+        for name in ('CONFIG/mpv.conf', 'config/mpv.conf.example'):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, r'config/mpv\.conf \(0\.7\.0, 0\.7\.1\)'):
+                check_legacy_runtime_coverage(ROOT, paths | {name})
+        original = 'config/scripts/bilibiliAssert/Danmu2Ass.py'
+        renamed = 'config/scripts/bilibiliAssert/Danmu2Aß.py'
+        paths = (paths | {'config/mpv.conf'}) - {original}
+        with self.assertRaisesRegex(ValueError, re.escape(original)):
+            check_legacy_runtime_coverage(ROOT, paths | {renamed})
+
+    def test_old_manifest_can_still_be_zipped_without_current_source_coverage(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source, spec, mapping = self.fixture(root, {
+                'config/mpv.conf': b'volume=20\n',
+                'LICENSE': b'fixture license',
+                'LICENSES.md': b'# Licenses\n',
+            })
+            mapping['version'] = '0.7.0'
+            spec.write_text(json.dumps(mapping), encoding='utf-8')
+            destination, output = root / 'package', root / 'legacy.zip'
+            stage_package(source, destination, spec, apply=True)
+            self.assertEqual(package_zip(destination, output)['version'], '0.7.0')
+            self.assertFalse(output.exists())
+            self.assertEqual(package_zip(destination, output, apply=True)['version'], '0.7.0')
+            self.assertTrue(output.is_file())
 
     def test_missing_menu_sources_and_stale_binary_are_rejected_before_writes(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -178,6 +250,28 @@ class PackageBuild(unittest.TestCase):
         spec.parent.mkdir(parents=True, exist_ok=True)
         spec.write_text(json.dumps({**mapping, 'portable': portable}), encoding='utf-8')
         return source, upstream, description
+
+    def test_full_package_checks_legacy_source_contract_before_writes(self):
+        markers = ('dev-tools/legacy_runtime.py', 'src/installer/Core/LegacyInstallation.cs')
+        for marker in markers:
+            with self.subTest(marker=marker), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                source, upstream, _ = self.portable_fixture(root)
+                path = source / marker
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'legacy runtime source marker')
+                if marker.endswith('.cs'):
+                    (source / 'dev-tools/build-package.py').write_bytes(b'source builder fixture')
+                destination, output = root / 'package', root / 'offline.zip'
+                for apply in (False, True):
+                    with self.subTest(apply=apply):
+                        with self.assertRaisesRegex(ValueError, 'legacy add-on runtime coverage missing') as failure:
+                            build_portable_release(source, upstream, destination, output, apply=apply)
+                        self.assertIn('config/scripts/modernz.lua (0.7.0, 0.7.1)', str(failure.exception))
+                        self.assertIn('config/script-modules/online-tracks.lua (0.7.1)', str(failure.exception))
+                        self.assertFalse(destination.exists())
+                        self.assertFalse(output.exists())
+                        self.assertFalse(Path(str(output) + '.sha256').exists())
 
     def test_offline_candidate_preserves_official_archive_and_uses_zip_root(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -529,6 +623,12 @@ class PackageBuild(unittest.TestCase):
             ('config/.MPVNET-KIT-UPDATE.JSON', 'private or state file'),
             ('config/local.conf', 'private or state runtime path'),
             ('config/watch_later/file', 'private or state runtime path'),
+            ('config/watch_history.jsonl', 'private or state runtime path'),
+            ('CONFIG/WATCH_HISTORY.JSONL', 'private or state runtime path'),
+            ('CONFIG/SETTINGS.XML', 'private or state runtime path'),
+            ('CONFIG/WATCH_LATER/file', 'private or state runtime path'),
+            ('CONFIG/CACHE/shader_0123456789abcdef', 'private or state runtime path'),
+            ('watch_history.jsonl', 'private or state runtime path'),
         ]
         for name, error in cases:
             with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
@@ -545,19 +645,44 @@ class PackageBuild(unittest.TestCase):
                 self.assertFalse((root / 'trial.zip').exists())
 
     def test_private_and_state_files_cannot_be_exported_under_another_name(self):
-        for name in ('script-opts/mpvnet-local.conf', '.mpvnet-kit-operation.json', '.mpvnet-kit-update.json'):
+        names = (
+            'script-opts/mpvnet-local.conf', '.mpvnet-kit-operation.json', '.mpvnet-kit-update.json',
+            'watch_history.jsonl', 'config/WATCH_HISTORY.JSONL', 'CONFIG/SETTINGS.XML',
+            'config/watch_later/0123456789ABCDEF0123456789ABCDEF', 'CONFIG/cache/shader_0123456789abcdef',
+            'watch_later/file', 'cache/file',
+        )
+        for name in names:
             with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 source, spec, mapping = self.fixture(root, {name: b'private fixture'})
                 mapping['files'][0]['destination'] = 'config/renamed.conf'
                 spec.write_text(json.dumps(mapping), encoding='utf-8')
-                with self.assertRaisesRegex(ValueError, 'private or state file'):
+                with self.assertRaisesRegex(ValueError, 'private or state (file|runtime path)'):
                     stage_package(source, root / 'package', spec, apply=True)
                 mapping['files'][0]['source'] += '.'
                 spec.write_text(json.dumps(mapping), encoding='utf-8')
                 with self.assertRaisesRegex(ValueError, 'nonportable Windows path'):
                     stage_package(source, root / 'package', spec, apply=True)
                 self.assertFalse((root / 'package').exists())
+
+    def test_export_keeps_examples_and_non_runtime_names(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            files = {
+                'config/script-opts/mpvnet-local.conf.example': b'fixture example',
+                'config/watch_history.jsonl.example': b'fixture example',
+                'config/watch_later/README.example': b'fixture example',
+                'config/script-modules/history-data.lua': b'fixture Lua',
+                'docs/watch_history.jsonl': b'fixture documentation data',
+                'docs/cache/example.txt': b'fixture documentation data',
+                'LICENSE': b'fixture license',
+                'LICENSES.md': b'# Licenses\n',
+            }
+            source, spec, _ = self.fixture(root, files)
+            destination, output = root / 'package', root / 'trial.zip'
+            stage_package(source, destination, spec, apply=True)
+            self.assertEqual(package_zip(destination, output, apply=True)['blockers'], [])
+            self.assertEqual(self.snapshot(destination).keys() - {'manifest.json'}, files.keys())
 
     def test_upgrade_notice_limit_applies_to_bytes_in_stage_and_zip(self):
         with tempfile.TemporaryDirectory() as temp:

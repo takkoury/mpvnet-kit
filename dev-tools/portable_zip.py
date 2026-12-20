@@ -22,6 +22,12 @@ CONFIG = 'player/portable_config/'
 IDENTITY = CONFIG + '.mpvnet-kit-install.json'
 MAINTENANCE = 'mpvnet-kit.exe'
 RECORD = '.mpvnet-kit/installation.json'
+# Persisted component IDs from Installation.cs. The public portable ZIP
+# includes only these four parts.
+PART_BASE = 0
+PART_FFMPEG = 1
+PART_PYTHON = 2
+PART_ONLINE = 3
 OPTIONS = {
     'Ffmpeg': True, 'Python': True, 'Online': True,
     'Audio': False, 'Video': False, 'Playlists': False, 'Register': False,
@@ -78,7 +84,7 @@ def _inventory(package, report, descriptor):
     components = release['components']
     assets = {}
 
-    def add(name, digest, part=0, archive=None):
+    def add(name, digest, part=PART_BASE, archive=None):
         if name in assets or PurePosixPath(name).name.lower() == 'kitplayerlaunch.exe':
             raise ValueError('unexpected portable file: ' + name)
         assets[name] = dict(Name=name, Hash=digest, Part=part, Archive=archive)
@@ -105,12 +111,12 @@ def _inventory(package, report, descriptor):
         elif name in ('LICENSE', 'LICENSES.md') or name.startswith('licenses/'):
             add(name, item['sha256'])
 
-    nested(release['archive'], 'player/', 0)
+    nested(release['archive'], 'player/', PART_BASE)
     add(MAINTENANCE, report['maintenance_sha256'])
-    add(CONFIG + 'kit-tools/ffmpeg/ffmpeg.exe', _digest(attachment(components['ffmpeg'])), 1)
-    nested(components['python'], CONFIG + 'kit-tools/python/', 2)
-    add(CONFIG + 'yt-dlp.exe', _digest(attachment(release['resolver'])), 3)
-    nested(components['deno'], CONFIG + 'kit-tools/deno/', 3)
+    add(CONFIG + 'kit-tools/ffmpeg/ffmpeg.exe', _digest(attachment(components['ffmpeg'])), PART_FFMPEG)
+    nested(components['python'], CONFIG + 'kit-tools/python/', PART_PYTHON)
+    add(CONFIG + 'yt-dlp.exe', _digest(attachment(release['resolver'])), PART_ONLINE)
+    nested(components['deno'], CONFIG + 'kit-tools/deno/', PART_ONLINE)
     required = {'LICENSE', 'LICENSES.md', 'player/mpvnet.exe', 'player/libmpv-2.dll', CONFIG + 'mpv.conf',
                 CONFIG + 'kit-tools/python/python.exe', CONFIG + 'kit-tools/deno/deno.exe'}
     if not required.issubset(assets):
@@ -145,7 +151,7 @@ def _installed_files(portable, report, assets):
     identity = _compact(dict(schema=1, owner='mpvnet-kit', kind='receipt', target='.',
                              packageVersion=report['version'], packageManifestSha256=report['manifest_sha256'],
                              portableInstance=instance))
-    assets[IDENTITY] = dict(Name=IDENTITY, Hash=_digest(identity), Part=0, Archive=None)
+    assets[IDENTITY] = dict(Name=IDENTITY, Hash=_digest(identity), Part=PART_BASE, Archive=None)
     folders = _folders(assets) - {'player'}
     folders.update((CONFIG + 'cache', CONFIG + 'watch_later'))
     if '' in state['Directories']:

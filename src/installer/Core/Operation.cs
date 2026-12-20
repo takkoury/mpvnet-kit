@@ -12,7 +12,8 @@ namespace MpvNetKit.Setup
         internal readonly Dictionary<string, string> Current = new Dictionary<string, string>(Names);
         internal readonly HashSet<string> Missing = new HashSet<string>(Names);
         internal readonly List<string> Warnings = new List<string>();
-        internal readonly List<string> Changes = new List<string>();
+        internal readonly List<string> ChangeDescriptions = new List<string>();
+        internal bool HasChanges { get; private set; }
         internal Installation Old, Next;
         internal InstallStore Store;
         internal List<ValueChange> Values;
@@ -22,6 +23,14 @@ namespace MpvNetKit.Setup
         internal string FormerWebRoot;
         internal SetupAction Action;
         internal SetupPlan Plan;
+
+        // The operation records work independently of how many lines the
+        // preview uses to explain it. Supplementary descriptions do not mark work.
+        internal void RecordChange(string description = null)
+        {
+            HasChanges = true;
+            if (description != null) ChangeDescriptions.Add(description);
+        }
 
         internal static bool CanUpgrade(Installation old)
         {
@@ -128,7 +137,7 @@ namespace MpvNetKit.Setup
                 }
             }
             if (RebindWeb) FormerWebRoot = RegistryPlan.PreviousPortableLocation(Old);
-            if (request.SwitchWeb) Changes.Add("将网页播放切换到此播放器");
+            if (request.SwitchWeb) RecordChange("将网页播放切换到此播放器");
             Values = RegistryPlan.Prepare(Old, Next, Warnings, Action == SetupAction.Modify || rollback,
                                           FormerWebRoot, request.SwitchWeb);
             if (Old?.Previous != null && (remove || rollback || (update && Old.Payload != Next.Payload)))
@@ -163,7 +172,7 @@ namespace MpvNetKit.Setup
                 !string.IsNullOrWhiteSpace(path) && !Same(path.Replace('/', '\\').TrimEnd('\\'), Next.Location().Config)))
                 Warnings.Add("检测到 MPVNET_HOME。直接启动时，mpv.net 会优先使用该变量指定的有效目录。要用这份套件，请取消该变量或将它指向本次配置目录。\n" +
                     Next.Location().Config);
-            Describe(request.Purge);
+            RecordChanges(request.Purge);
             if (Store.Addon && (!(needsFiles || SavePackage) || Source != null))
                 Original.Inspect(this, Payload.InspectNames(this), legacy);
             Plan = new SetupPlan {
@@ -172,7 +181,7 @@ namespace MpvNetKit.Setup
                                              SwitchWeb = request.SwitchWeb },
                 WebSwitchFrom = RegistryPlan.SwitchFrom(Values),
                 MissingFiles = Missing.Count, NeedsSource = (needsFiles || SavePackage) && Source == null,
-                HasChanges = Changes.Count != 0, Changes = Changes.ToArray(), Warnings = Warnings.ToArray(),
+                HasChanges = this.HasChanges, Changes = ChangeDescriptions.ToArray(), Warnings = Warnings.ToArray(),
                 Token = Token(new { Action, root, Old, Next, Current, Values, Source, SavePackage,
                                     RebindWeb, FormerWebRoot, request.Purge, Warnings, request.SwitchWeb,
                                     WebSource = RegistryPlan.SwitchProof(Values) })
@@ -256,81 +265,85 @@ namespace MpvNetKit.Setup
             return available;
         }
 
-        void Describe(bool purge)
+        void RecordChanges(bool purge)
         {
             if (Action == SetupAction.Install)
             {
-                Changes.Add(Store.Portable ? "安装便携版，不保留安装包缓存" :
+                RecordChange(Store.Portable ? "安装便携版，不保留安装包缓存" :
                     Store.Addon ? "加装套件，保留原播放器和个人设置" : "安装 mpv.net 和播放器套件");
-                if (Store.Addon && Next.Options.Register) Changes.Add("登记 Windows 维护入口并保存离线安装包");
+                if (Store.Addon && Next.Options.Register) ChangeDescriptions.Add("登记 Windows 维护入口并保存离线安装包");
                 return;
             }
             if (Action == SetupAction.Update)
             {
                 bool player = !Store.Addon && (Old.Find(Player).Hash != PackageBundle.PlayerHash ||
                                                Old.Find(Core).Hash != PackageBundle.CoreHash);
-                Changes.Add(player ? "更新 mpv.net、套件和维护程序" : "更新套件和维护程序，沿用当前 mpv.net");
-                if (Old.LegacyLauncher) Changes.Add("移除旧启动器，改为直接启动 mpvnet.exe");
-                if (Values.Any(v => v.Before == null)) Changes.Add("补回缺失的 Windows 登记");
+                RecordChange(player ? "更新 mpv.net、套件和维护程序" : "更新套件和维护程序，沿用当前 mpv.net");
+                if (Old.LegacyLauncher) ChangeDescriptions.Add("移除旧启动器，改为直接启动 mpvnet.exe");
+                if (Values.Any(v => v.Before == null)) ChangeDescriptions.Add("补回缺失的 Windows 登记");
                 return;
             }
             if (Action == SetupAction.Rollback)
             {
-                Changes.Add("撤回上次更新，恢复到 " + Next.Version + "，保留当前组件选择和维护程序");
+                RecordChange("撤回上次更新，恢复到 " + Next.Version + "，保留当前组件选择和维护程序");
                 if (Next.KeepPackage && !SavePackage)
                     Warnings.Add("撤回后如需补装或修复，请提供 " + Next.Version + " 的完整安装包。");
                 return;
             }
             if (Action == SetupAction.Repair)
             {
-                foreach (string name in Missing.OrderBy(n => n, Names).Take(3))
+                if (Missing.Count > 0)
                 {
-                    string label = name == Desktop ? "桌面快捷方式" : name == Menu ? "开始菜单快捷方式" :
-                        Old.FlatPortable ? PortableFolder.FlatName(name) :
-                        name.StartsWith(Config, StringComparison.Ordinal) ? name.Substring(Config.Length) : name;
-                    Changes.Add("补回 " + label);
+                    RecordChange();
+                    foreach (string name in Missing.OrderBy(n => n, Names).Take(3))
+                    {
+                        string label = name == Desktop ? "桌面快捷方式" : name == Menu ? "开始菜单快捷方式" :
+                            Old.FlatPortable ? PortableFolder.FlatName(name) :
+                            name.StartsWith(Config, StringComparison.Ordinal) ? name.Substring(Config.Length) : name;
+                        ChangeDescriptions.Add("补回 " + label);
+                    }
+                    if (Missing.Count > 3) ChangeDescriptions.Add("另有 " + (Missing.Count - 3) + " 个缺失文件");
                 }
-                if (Missing.Count > 3) Changes.Add("另有 " + (Missing.Count - 3) + " 个缺失文件");
-                if (Values.Count > 0) Changes.Add("恢复缺失的 Windows 登记");
-                if (SavePackage) Changes.Add("重新保存匹配的离线安装包");
+                if (Values.Count > 0) RecordChange("恢复缺失的 Windows 登记");
+                if (SavePackage) RecordChange("重新保存匹配的离线安装包");
                 return;
             }
             SetupOptions a = PortableFolder.Effective(Old);
             if (Action == SetupAction.Uninstall)
             {
-                Changes.Add(Store.Addon ? "本次加装的套件和后续更新" : "播放器和套件文件");
+                RecordChange(Store.Addon ? "本次加装的套件和后续更新" : "播放器和套件文件");
                 var tools = new List<string>();
                 if (a.Ffmpeg) tools.Add("FFmpeg");
                 if (a.Python) tools.Add("Python");
                 if (a.Online) tools.Add("yt-dlp、Deno");
-                if (tools.Count > 0) Changes.Add("随包安装的 " + string.Join("、", tools));
-                if (a.Desktop || a.StartMenu) Changes.Add("本次创建的快捷方式");
-                if (a.Video || a.Audio || a.Playlists) Changes.Add("本次添加的“打开方式”入口");
+                if (tools.Count > 0) ChangeDescriptions.Add("随包安装的 " + string.Join("、", tools));
+                if (a.Desktop || a.StartMenu) ChangeDescriptions.Add("本次创建的快捷方式");
+                if (a.Video || a.Audio || a.Playlists) ChangeDescriptions.Add("本次添加的“打开方式”入口");
                 if (a.Web && PortableFolder.BoundWeb(Old) && !RegistryPlan.WebInactive(Old))
-                    Changes.Add("指向这份播放器的网页关联");
+                    ChangeDescriptions.Add("指向这份播放器的网页关联");
                 if (Old.KeepPackage)
-                    Changes.Add(Current.ContainsKey(Cache + Old.Payload) ? "Windows 应用登记和安装包缓存" : "Windows 应用登记");
-                if (purge) Changes.Add("此处的个人设置、快捷键和播放记录");
+                    ChangeDescriptions.Add(Current.ContainsKey(Cache + Old.Payload) ? "Windows 应用登记和安装包缓存" : "Windows 应用登记");
+                if (purge) ChangeDescriptions.Add("此处的个人设置、快捷键和播放记录");
                 return;
             }
             SetupOptions b = Next.Options;
-            DescribeToggle(a.Register, b.Register, "Windows 维护入口和离线安装包缓存");
-            DescribeToggle(a.Ffmpeg, b.Ffmpeg, "片段导出与字幕提取（FFmpeg）");
-            DescribeToggle(a.Python, b.Python, "B 站弹幕（Python）");
-            DescribeToggle(a.Online, b.Online, "网络视频解析（yt-dlp、Deno）");
-            DescribeToggle(a.Bilibili, b.Bilibili, "B 站网页关联");
-            DescribeToggle(a.YouTube, b.YouTube, "YouTube 网页关联");
-            DescribeToggle(a.Video, b.Video, "视频的“打开方式”入口");
-            DescribeToggle(a.Audio, b.Audio, "音频的“打开方式”入口");
-            DescribeToggle(a.Playlists, b.Playlists, "播放列表的“打开方式”入口");
-            DescribeToggle(a.Desktop, b.Desktop, "桌面快捷方式");
-            DescribeToggle(a.StartMenu, b.StartMenu, "开始菜单快捷方式");
+            RecordToggle(a.Register, b.Register, "Windows 维护入口和离线安装包缓存");
+            RecordToggle(a.Ffmpeg, b.Ffmpeg, "片段导出与字幕提取（FFmpeg）");
+            RecordToggle(a.Python, b.Python, "B 站弹幕（Python）");
+            RecordToggle(a.Online, b.Online, "网络视频解析（yt-dlp、Deno）");
+            RecordToggle(a.Bilibili, b.Bilibili, "B 站网页关联");
+            RecordToggle(a.YouTube, b.YouTube, "YouTube 网页关联");
+            RecordToggle(a.Video, b.Video, "视频的“打开方式”入口");
+            RecordToggle(a.Audio, b.Audio, "音频的“打开方式”入口");
+            RecordToggle(a.Playlists, b.Playlists, "播放列表的“打开方式”入口");
+            RecordToggle(a.Desktop, b.Desktop, "桌面快捷方式");
+            RecordToggle(a.StartMenu, b.StartMenu, "开始菜单快捷方式");
             if (Missing.Count > 0) Warnings.Add("已有文件缺失，完成后可在“检查与修复”中补回。");
         }
 
-        void DescribeToggle(bool a, bool b, string description)
+        void RecordToggle(bool a, bool b, string description)
         {
-            if (a != b) Changes.Add((b ? "添加" : "移除") + description);
+            if (a != b) RecordChange((b ? "添加" : "移除") + description);
         }
     }
 }

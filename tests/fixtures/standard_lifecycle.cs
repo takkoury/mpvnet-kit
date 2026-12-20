@@ -80,8 +80,93 @@ namespace MpvNetKit.Setup
             throw new Exception("Unreached recovery point: " + point);
         }
 
+        static void PartContract()
+        {
+            var old = Read<Installation>(Path.Combine(Environment.CurrentDirectory, "legacy-parts.json"));
+            var expected = new[] { Part.Base, Part.Ffmpeg, Part.Python, Part.Online, Part.Web, Part.Desktop, Part.StartMenu };
+            Check(old != null && old.Files.Count == expected.Length && old.Originals.Count == 5 &&
+                  old.Previous.Files.Count == 5, "invalid component contract fixture");
+            for (int i = 0; i < expected.Length; i++)
+            {
+                var asset = old.Files[i];
+                Check(asset.Part == expected[i] && Installation.Fits(asset.Name, asset.Part),
+                      "wrong historical component: " + asset.Name);
+                Check(Installation.Includes(new SetupOptions(), asset.Part) == (i == 0), "wrong mandatory component");
+                if (i < 5)
+                {
+                    Check(old.Originals[i].Part == expected[i] && Installation.Fits(old.Originals[i].Name, old.Originals[i].Part),
+                          "wrong historical original component");
+                    Check(old.Previous.Files[i].Part == expected[i] &&
+                          Installation.Fits(old.Previous.Files[i].Name, old.Previous.Files[i].Part), "wrong historical undo component");
+                }
+            }
+            Write(Path.Combine(Environment.CurrentDirectory, "parts-roundtrip.json"), old);
+        }
+
+        static void PlanGating(string original, string package)
+        {
+            var details = new Operation();
+            details.ChangeDescriptions.Add("explanatory line only");
+            Check(!details.HasChanges, "description marked work");
+            details.ChangeDescriptions.Clear();
+            details.RecordChange();
+            Check(details.HasChanges && details.ChangeDescriptions.Count == 0, "work requires a description");
+
+            string registration = Token(CurrentUser.Values);
+            foreach (var action in new[] { SetupAction.Modify, SetupAction.Repair })
+            {
+                var plan = Engine.Preview(Request(action));
+                Check(!plan.HasChanges && plan.Changes.Length == 0 && !plan.NeedsSource, "wrong no-op plan: " + action);
+                plan.Changes = new[] { "changed explanation" };
+                Check(Engine.Execute(plan, null).Message == "没有需要更改的内容。" &&
+                      FileHash(RecordPath) == original && Token(CurrentUser.Values) == registration,
+                      "no-op preview caused writes");
+            }
+
+            var association = CurrentUser.Values.Values.Single(v => v.Key == @"Software\Classes\.mp4\OpenWithProgids");
+            CurrentUser.Store(association, null);
+            var unchanged = Engine.Preview(Request(SetupAction.Modify));
+            Check(!unchanged.HasChanges && unchanged.Changes.Length == 0, "unrelated missing registration marked modification");
+            Engine.Execute(unchanged, null);
+            Check(FileHash(RecordPath) == original && CurrentUser.Actual(association) == null, "modification repaired unrelated registration");
+
+            var repair = Request(SetupAction.Repair);
+            var planRepair = Engine.Preview(repair);
+            Check(planRepair.HasChanges && planRepair.MissingFiles == 0 &&
+                  planRepair.Changes.SequenceEqual(new[] { "恢复缺失的 Windows 登记" }), "wrong registration-only repair plan");
+            planRepair.Changes = new string[0];
+            Engine.Execute(planRepair, null);
+            Check(CurrentUser.Actual(association) != null, "registration-only repair skipped");
+
+            File.Delete(PathAt(Core));
+            planRepair = Engine.Preview(repair);
+            Check(planRepair.HasChanges && planRepair.MissingFiles == 1 &&
+                  planRepair.Changes.SequenceEqual(new[] { "补回 " + Core }), "wrong missing-file repair plan");
+            planRepair.Changes = new string[0];
+            Engine.Execute(planRepair, null);
+            Check(FileHash(PathAt(Core)) == PackageBundle.CoreHash, "missing-file repair skipped");
+
+            File.Delete(package);
+            planRepair = Engine.Preview(repair);
+            Check(planRepair.HasChanges && planRepair.MissingFiles == 0 && !planRepair.NeedsSource &&
+                  planRepair.Changes.SequenceEqual(new[] { "重新保存匹配的离线安装包" }), "wrong cache-only repair plan");
+            Engine.Execute(planRepair, null);
+            Check(FileHash(package) == PackageBundle.PayloadHash, "cache-only repair skipped");
+
+            var modify = Request(SetupAction.Modify);
+            modify.Options.Ffmpeg = false;
+            var planModify = Engine.Preview(modify);
+            Check(planModify.HasChanges && planModify.Changes.SequenceEqual(new[] { "移除片段导出与字幕提取（FFmpeg）" }),
+                  "wrong component-only modification plan");
+            Engine.Execute(planModify, null);
+            Check(!File.Exists(PathAt(Config + "kit-tools/ffmpeg/ffmpeg.exe")) && !Engine.Preview(modify).HasChanges,
+                  "component was not removed or modification not settled");
+            Check(!Engine.Preview(repair).HasChanges, "repair still required after completion");
+        }
+
         static void Run(string scenario)
         {
+            if (scenario == "part-contract") { PartContract(); return; }
             if (scenario.StartsWith("legacy-")) { LegacyCases.Run(scenario.Substring(7)); return; }
             if (scenario.StartsWith("undo-")) { UndoCases.Run(scenario.Substring(5)); return; }
             if (scenario.StartsWith("web-switch-")) { WebSwitchCases.Run(scenario.Substring(11)); return; }
@@ -180,6 +265,10 @@ namespace MpvNetKit.Setup
                 repair.SourcePath = PackageBundle.Media;
                 Perform(repair);
                 Check(FileHash(package) == PackageBundle.PayloadHash, "not replenished");
+            }
+            else if (scenario == "plan-gating")
+            {
+                PlanGating(original, package);
             }
             else if (scenario == "ownership")
             {

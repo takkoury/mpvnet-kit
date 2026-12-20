@@ -8,7 +8,18 @@ using static MpvNetKit.Setup.Storage;
 
 namespace MpvNetKit.Setup
 {
-    internal enum Part { Base, Ffmpeg, Python, Online, Web, Desktop, StartMenu }
+    // Persisted in installation, original and undo-update records. Keep the
+    // existing numeric IDs stable, including the portable ZIP inventory.
+    internal enum Part
+    {
+        Base = 0,
+        Ffmpeg = 1,
+        Python = 2,
+        Online = 3,
+        Web = 4,
+        Desktop = 5,
+        StartMenu = 6
+    }
 
     internal sealed class Asset
     {

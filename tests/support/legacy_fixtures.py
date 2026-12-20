@@ -8,6 +8,9 @@ import subprocess
 import unittest
 from zipfile import ZipFile
 
+from . import dev_imports
+from legacy_runtime import LEGACY_RUNTIME_PATHS
+
 
 RELEASES = {
     'p': ('0.7.0', '034b2a2cf79aae50b97cbaf4626d4b0a2aa33834',
@@ -36,6 +39,12 @@ def prepare_legacy(repository, folder, media):
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(content)
                 files.append(dict(path=rel, sha256=hashlib.sha256(content).hexdigest()))
+        archived_paths = {'config/' + entry['path'] for entry in files}
+        required_paths = LEGACY_RUNTIME_PATHS[version]
+        if archived_paths != required_paths:
+            raise AssertionError(f'Legacy runtime baseline mismatch for {version}: '
+                                 f'missing {sorted(archived_paths - required_paths)}, '
+                                 f'extra {sorted(required_paths - archived_paths)}')
         receipt = dict(schema=1, owner='mpvnet-kit', kind='receipt', id='1' * 32,
                        target=str(config), packageVersion=version, packageManifestSha256=manifest,
                        backupDirectory=str(folder / 'backups' / ('1' * 32)),

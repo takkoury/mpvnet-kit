@@ -167,6 +167,17 @@ class PortableZipTests(unittest.TestCase):
             self.build()
         self.assertFalse(self.output.parent.exists())
 
+    def test_resigned_local_record_cannot_reclassify_a_component(self):
+        # The receipt uses historical numeric Part IDs, independently of the
+        # Python inventory constants. A matching file hash is insufficient.
+        entry = next(f for f in self.state['Files'] if f['Name'].endswith('/ffmpeg.exe'))
+        self.assertEqual(entry['Part'], 1)
+        entry['Part'] = 3
+        self.write_record(self.state)
+        with self.assertRaisesRegex(ValueError, 'untouched'):
+            self.build()
+        self.assertFalse(self.output.parent.exists())
+
     def test_resigned_local_record_cannot_admit_edited_binary_or_unexpected_metadata(self):
         for changes in (dict(Format='mpvnet-kit/portable/1'), dict(Previous={}), dict(WebBinding='a' * 64),
                         dict(Extra='C:/Users/example'), dict(Options={**self.state['Options'], 'Desktop': True}),

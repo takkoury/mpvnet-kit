@@ -16,6 +16,7 @@ from urllib.parse import unquote, urlsplit
 import zipfile
 
 from dev_paths import is_link_or_reparse
+from legacy_runtime import check_legacy_runtime_coverage
 from managed_build import matches_source_digest
 
 
@@ -62,11 +63,20 @@ def _relative(value):
 
 
 def _check_exportable_name(name):
-    basename = PurePosixPath(name).name.casefold()
+    folded = name.casefold()
+    basename = PurePosixPath(folded).name
     if basename == 'mpvnet-user.json':
         raise ValueError('user preferences must not be exported: ' + name)
     if basename in ('mpvnet-local.conf', '.mpvnet-kit-install.json', '.mpvnet-kit-operation.json', '.mpvnet-kit-update.json'):
         raise ValueError('private or state file must not be exported: ' + name)
+    if not folded.endswith('.example'):
+        # Source aliases and package destinations both need protection. WPF can
+        # identify individual purgeable progress/cache files; export excludes
+        # the entire runtime folders to avoid distributing local state.
+        runtime = folded.removeprefix('config/')
+        if (runtime in ('local.conf', 'settings.xml', 'desktop.ini', 'watch_history.jsonl')
+                or folded.startswith('config/config/') or runtime.split('/', 1)[0] in ('cache', 'watch_later')):
+            raise ValueError('private or state runtime path must not be exported: ' + name)
 
 
 def _register_path(name, folded):
@@ -74,12 +84,6 @@ def _register_path(name, folded):
     _check_exportable_name(name)
     if parts[0].casefold() == 'manifest.json' or any(p.casefold() == '.git' for p in parts):
         raise ValueError('reserved manifest entry: ' + name)
-    if name.startswith('config/') and not name.casefold().endswith('.example'):
-        # These runtime paths are also refused by the unified maintenance plan.
-        runtime = name[7:].casefold()
-        if (runtime in ('local.conf', 'settings.xml', 'desktop.ini') or runtime.startswith('config/')
-                or runtime.split('/', 1)[0] in ('cache', 'watch_later')):
-            raise ValueError('private or state runtime path must not be exported: ' + name)
     # Check every prefix, including directory names, for Windows collisions.
     for length in range(1, len(parts) + 1):
         prefix = '/'.join(parts[:length])
@@ -219,6 +223,7 @@ def read_source_contents(source, mapping):
         _check_compiled_asset(source, dst, data)
         contents[dst] = data
         entries.append({'path': dst, 'sha256': _digest(data), 'component': item['component'], 'origin': item['origin']})
+    check_legacy_runtime_coverage(source, contents)
     return version, contents, entries
 
 

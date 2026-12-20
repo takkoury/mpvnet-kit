@@ -1,5 +1,7 @@
 """Exercise the standard engine with real NTFS files and process-local shell adapters."""
+import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -82,16 +84,46 @@ class StandardLifecycle(unittest.TestCase):
         for version in ['0.8.0', '1.0.0', '1.0.1', '1.0.2']:
             (cls.root / (version + '.zip')).write_bytes(media(version))
 
-    def exercise(self, action):
+    def exercise(self, action, files=()):
         folder = self.root / action
         folder.mkdir()
         (folder / 'fixture.marker').touch()
+        for name, data in files:
+            (folder / name).write_bytes(data)
         if action.startswith('legacy-'):
             from support.legacy_fixtures import prepare_legacy
             prepare_legacy(ROOT, folder, media)
         status = subprocess.run([self.probe, action], cwd=folder, timeout=120 if action.startswith('legacy-') else 40).returncode
         log = folder / 'error.txt'
         self.assertEqual(status, 0, log.read_text(encoding='utf-8-sig') if log.exists() else action)
+        return folder
+
+    def test_persisted_component_parts(self):
+        # Numeric values from the previous record format. Do not derive these
+        # from the current C# enum or the Python portable ZIP inventory.
+        names = [
+            'player/portable_config/mpv.conf',
+            'player/portable_config/kit-tools/ffmpeg/ffmpeg.exe',
+            'player/portable_config/kit-tools/python/python.exe',
+            'player/portable_config/yt-dlp.exe', 'player/KitWebPlayer.exe',
+            '@desktop', '@start',
+        ]
+        assets = [dict(Name=name, Part=part, Hash='a' * 64, Archive=None)
+                  for part, name in enumerate(names)]
+        originals = [dict(Name=f['Name'], Part=f['Part'], Hash=f['Hash']) for f in assets[:5]]
+        # This serialization fixture isolates the fields that carry Part in
+        # each record type. Full records are covered by lifecycle roundtrips.
+        record = dict(Files=assets, Originals=originals, Previous=dict(Files=assets[:5]))
+        content = json.dumps(record, separators=(',', ':'), sort_keys=True)
+        envelope = json.dumps(dict(Content=content, Sha256=hashlib.sha256(content.encode()).hexdigest())).encode()
+        folder = self.exercise('part-contract', files=[('legacy-parts.json', envelope)])
+        saved = json.loads((folder / 'parts-roundtrip.json').read_bytes())
+        self.assertEqual(hashlib.sha256(saved['Content'].encode()).hexdigest(), saved['Sha256'])
+        decoded = json.loads(saved['Content'])
+        self.assertEqual(decoded['Files'], assets)
+        self.assertEqual(decoded['Originals'], originals)
+        self.assertEqual(decoded['Previous']['Files'], assets[:5])
+        self.assertTrue(all(type(f['Part']) is int for f in decoded['Files']))
 
     def test_legacy_roundtrip(self):
         self.exercise('legacy-roundtrip')
@@ -211,6 +243,9 @@ class StandardLifecycle(unittest.TestCase):
 
     def test_repair_and_reject_different_media(self):
         self.exercise('repair')
+
+    def test_change_requirement_independent_of_preview_text(self):
+        self.exercise('plan-gating')
 
     def test_profile_directories_survive_reinstall_then_retire_on_purge(self):
         self.exercise('reinstall')

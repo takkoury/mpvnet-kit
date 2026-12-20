@@ -105,7 +105,7 @@ namespace MpvNetKit.Setup
                 Check(originals.TryGetValue(name, out var item) && item.Hash == file.Value, Invalid);
             }
             if (op.Old == null) op.Warnings.Add(legacy.Notice);
-            if (op.Next == null) op.Changes.Add("恢复旧版套件 " + legacy.version + " 的配置和安装记录，保留原播放器和旧备份");
+            if (op.Next == null) op.ChangeDescriptions.Add("恢复旧版套件 " + legacy.version + " 的配置和安装记录，保留原播放器和旧备份");
         }
     }
 }

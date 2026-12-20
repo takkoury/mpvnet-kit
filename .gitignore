@@ -5,6 +5,10 @@ __pycache__/
 Capture/
 cache/
 settings.xml
+/watch_history.jsonl
+/config/watch_history.jsonl
+/watch_later/
+/config/watch_later/
 config/script-opts/mpvnet-local.conf
 script-opts/mpvnet-local.conf
 

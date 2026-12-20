@@ -144,7 +144,7 @@ namespace MpvNetKit.Setup
                     (n == Player || n == Core || old.Find(n)?.Part == Part.Web)),
                     "播放器或网页组件不完整，请先检查与修复，再重新关联。");
                 op.RebindWeb = true;
-                op.Changes.Add("将网页播放关联到当前便携版");
+                op.RecordChange("将网页播放关联到当前便携版");
             }
         }
     }

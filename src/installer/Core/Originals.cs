@@ -93,12 +93,12 @@ namespace MpvNetKit.Setup
             if (saved.Count > 0)
             {
                 saved.Sort(Names);
-                op.Changes.Add("先备份再接管 " + saved.Count + " 个已有文件（" +
+                op.RecordChange("先备份再接管 " + saved.Count + " 个已有文件（" +
                     string.Join("、", saved.Take(3)) + (saved.Count > 3 ? "等" : "") + "）");
             }
             int restoring = before.Values.Count(item => item.Hash != null &&
                 old?.Find(item.Name) != null && !selected.ContainsKey(item.Name));
-            if (restoring > 0) op.Changes.Add("恢复加装前的 " + restoring + " 个原件");
+            if (restoring > 0) op.RecordChange("恢复加装前的 " + restoring + " 个原件");
         }
 
         internal static void Prepare(Operation op, Stage stage)
