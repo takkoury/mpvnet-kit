@@ -39,6 +39,8 @@ class UserSettings(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        from support.lua_sections import LuaSections
+
         cls.lua = load_lua51()
         cls.source = ('local feedback_module = ' + feedback_module() + '\n'
                       + (ROOT / 'tests/lua/user_settings.lua').read_text(encoding='utf-8'))
@@ -67,16 +69,15 @@ class UserSettings(unittest.TestCase):
             ('ENHANCEMENT SOURCE', 'config/scripts/enhancement-controls.lua'),
         ):
             cls.source = cls.source.replace('-- ' + marker, (ROOT / path).read_text(encoding='utf-8'))
-        modernz = (ROOT / 'config/scripts/modernz.lua').read_text(encoding='utf-8')
-        start = modernz.index('-- ModernZ applies its own live option')
-        end = modernz.index('\nset_virt_mouse_area(', start)
-        cls.source = cls.source.replace('-- MODERNZ INTEGRATION', modernz[start:end])
-        start = modernz.index('    ne.eventresponder["mbtn_left_up"]', modernz.index('    -- Time codes display'))
-        end = modernz.index('    ne.eventresponder["mbtn_right_up"]', start)
-        cls.source = cls.source.replace('-- MODERNZ TIME ACTION', modernz[start:end])
-        start = modernz.index('mp.add_key_binding(nil, "progress-toggle"')
-        end = modernz.index('mp.register_script_message("osc-idlescreen"', start)
-        cls.source = cls.source.replace('-- MODERNZ PROGRESS ACTION', modernz[start:end])
+        modernz = LuaSections((ROOT / 'config/scripts/modernz.lua').read_text(encoding='utf-8'))
+        cls.source = cls.source.replace('-- MODERNZ INTEGRATION', modernz.through_block(
+            'local settings_model = dofile(', 'for _,name in ipairs({'))
+        init = LuaSections(modernz.block('local function osc_init()'))
+        time_codes = LuaSections(init.before('    ne = new_element("time_codes",', '    if state.is_image then'))
+        cls.source = cls.source.replace('-- MODERNZ TIME ACTION', time_codes.block(
+            '    ne.eventresponder["mbtn_left_up"] = function()'))
+        cls.source = cls.source.replace('-- MODERNZ PROGRESS ACTION', modernz.block(
+            'mp.add_key_binding(nil, "progress-toggle",', 'end)'))
 
     def run_case(self, name):
         self.lua.execute(self.source + '\n' + name + '()', name='user-settings/' + name)

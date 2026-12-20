@@ -5,7 +5,7 @@ import unittest
 from lua_runtime import load_lua51
 
 
-from support.lua_source import fragment
+from support.lua_sections import LuaSections
 
 ROOT = Path(__file__).resolve().parents[1]
 MODERNZ = ROOT / 'config/scripts/modernz.lua'
@@ -15,17 +15,18 @@ class ChapterPreview(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.lua = load_lua51()
-        source = MODERNZ.read_text(encoding='utf-8')
+        source = LuaSections(MODERNZ.read_text(encoding='utf-8'))
+        render = LuaSections(source.block('local function render_elements('))
         fixture = (ROOT / 'tests/lua/chapter_preview.lua').read_text(encoding='utf-8')
         prelude, cases = fixture.split('-- SOURCE FUNCTIONS ARE INSERTED HERE\n', 1)
         cls.source = '\n'.join([
-            fragment(source, 'local user_opts = {', 'local osc_param = {'), prelude,
-            fragment(source, 'local text_measure_osd =', '-- width of the time codes element'),
-            fragment(source, 'local function draw_tooltip(', 'local function ass_draw_cir_cw('),
-            fragment(source, 'local function get_chapter(possec)', '-- Computes handle position'),
+            source.block('local user_opts = {', '}'), prelude,
+            source.through_block('local text_measure_osd =', 'local function chapter_preview_text('),
+            source.block('local function draw_tooltip('),
+            source.block('local function get_chapter('),
             'local function render_preview(element, slider_lo, elem_geo, elem_ass)\n'
-            + fragment(source, '                        local sliderpos = get_slider_value(element)',
-                       '                    elseif element.thumbnailable and thumbfast.available then')
+            + render.through_line('                        local sliderpos = get_slider_value(element)',
+                                  '                        draw_tooltip(elem_ass, tx, ty, tooltip_width,')
             + '\nreturn {x = tx, chapter = chapter_text, width = chapter_width, time_width = tooltip_width}\nend',
             cases,
         ])

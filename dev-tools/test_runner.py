@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,7 +14,7 @@ TESTS = ROOT / 'tests'
 if str(TESTS) not in sys.path:
     sys.path.insert(0, str(TESTS))
 
-from support.install_fixtures import (checked_fixture_root, load_release_files,
+from support.install_fixtures import (checked_fixture_root, launcher_compiler, load_release_files,
                                       package_directory, powershell_path, runtime_hashes)
 
 PROFILES = {
@@ -80,13 +81,47 @@ PROFILES = {
         'test_maintenance.Maintenance', 'test_user_settings_upgrade.UserSettingsUpgrade',
     ),
 }
+# Suites select classes across profiles. Profiles remain the discovery registry,
+# and a class can be reused by multiple suites without owning it twice.
+SUITES = {
+    'installer': (
+        'test_package_build.PackageBuild',
+        'test_standard_package.StandardPackageBuild', 'test_portable_zip.PortableZipTests',
+        'test_standard_shell.StandardShell', 'test_standard_lifecycle.StandardLifecycle',
+    ),
+    'installer-legacy': (
+        *PROFILES['install'], 'test_install_launcher.InstallLauncher', 'test_installer_ui.InstallerUI',
+    ),
+    'settings': (
+        'test_settings_build.SettingsBuild', 'test_user_preferences_export.UserPreferencesExport',
+        'test_user_settings.UserSettings', 'test_user_shortcuts.UserShortcuts', 'test_settings_display.SettingsDisplay',
+        'test_shortcuts_window.ShortcutsWindow', 'test_user_preferences.UserPreferences',
+        'test_settings_storage.SettingsStorage', 'test_settings_window.SettingsWindow',
+        'test_settings_preview.SettingsPreviewGeometry', 'test_settings_shortcuts.SettingsShortcutsPanelTests',
+        'test_settings_close.SettingsCloseTests', 'test_settings_chrome.SettingsChrome',
+    ),
+    'network': (
+        'test_network_playback.NetworkPlayback', 'test_web_resume.WebResume', 'test_online_tracks.OnlineTracks',
+        'test_track_selection.TrackSelection', 'test_playlist_input_controller.PlaylistInputController',
+        'test_responsive_osc.ResponsiveOsc',
+    ),
+}
 REQUIREMENTS = {
     'core': 'Python 标准库；Git（源码文档清单）',
     'lua': 'MPVNET_TEST_LUA51：已有的 Lua 5.1 共享库',
-    'helpers': 'Windows PowerShell、Git、本地 .NET 10 SDK 与 Framework 4.7.2 引用；MPVNET_TEST_LIBMPV；MPVNET_TEST_PLAYLIST_ARTIFACTS：仓外证据目录',
+    'helpers': ('Windows PowerShell（含 PATH）、Git 与固定旧发行历史、本地 .NET 10 SDK 与 Framework 4.7.2 引用；'
+                'MPVNET_TEST_LIBMPV、MPVNET_TEST_PLAYLIST_ARTIFACTS：仓外证据目录'),
     'install': ('Windows PowerShell、Git 与固定旧发行历史；MPVNET_INSTALL_TARGET_ROOT、'
                 'MPVNET_LEGACY_ROOT/PACKAGE、MPVNET_MAINTENANCE_ROOT/PACKAGE、'
                 'MPVNET_USER_UPGRADE_ROOT/OLD_PACKAGE/NEW_PACKAGE'),
+    'installer': ('Windows PowerShell、Git 与 0.7.0/M5 固定历史、本地 .NET 10 SDK 与 Framework 4.7.2 引用；'
+                  '合成资料由测试在系统临时目录创建'),
+    'installer-legacy': ('Windows PowerShell（含 PATH）、.NET Framework（含系统 csc）、Git 与固定旧发行历史；'
+                         'MPVNET_INSTALL_TARGET_ROOT、'
+                         'MPVNET_LEGACY_ROOT/PACKAGE、MPVNET_MAINTENANCE_ROOT/PACKAGE、'
+                         'MPVNET_USER_UPGRADE_ROOT/OLD_PACKAGE/NEW_PACKAGE'),
+    'settings': 'Windows PowerShell（含 PATH）与 Framework/WPF 运行环境；MPVNET_TEST_LUA51',
+    'network': 'MPVNET_TEST_LUA51；合成站点返回、播放器及浏览器调用替身',
 }
 OPTIONAL_SKIPS = {
     'test_media_info_data.MediaInfoDataTests.test_native_report_matches_default_mediainfo_inform': 'MPVNET_TEST_MEDIAINFO',
@@ -118,6 +153,10 @@ def inventory():
     if actual != set(owners):
         raise RuntimeError('测试类归组不一致；未归组=%s，失效登记=%s' %
                            (sorted(actual - set(owners)), sorted(set(owners) - actual)))
+    for name, classes in SUITES.items():
+        unknown = set(classes) - actual
+        if not classes or len(classes) != len(set(classes)) or unknown:
+            raise RuntimeError('场景组合登记无效：%s；未归组=%s' % (name, sorted(unknown)))
     ids = [test.id() for test in found]
     if len(ids) != len(set(ids)):
         raise RuntimeError('发现重复测试 ID')
@@ -137,33 +176,74 @@ def _optional_file(name):
         raise RuntimeError(name + ' 必须指向已有文件的绝对路径')
 
 
-def preflight(profiles):
-    """Inspect all selected groups before any unittest fixture can be created."""
-    if {'core', 'helpers', 'install'} & set(profiles) and not shutil.which('git'):
+def selected_classes(profiles, suites=()):
+    return {name for group in profiles for name in PROFILES[group]} | {
+        name for suite in suites for name in SUITES[suite]}
+
+
+def preflight(profiles, *, suites=()):
+    """Inspect the prerequisites of the selected classes before running fixtures."""
+    classes = selected_classes(profiles, suites)
+    helpers = classes.intersection(PROFILES['helpers'])
+    legacy = classes.intersection(PROFILES['install'])
+    standard = helpers.intersection(('test_standard_shell.StandardShell', 'test_standard_lifecycle.StandardLifecycle'))
+    playlist_artifacts = helpers.intersection(('test_playlist_window.PlaylistWindow',
+                                                'test_playlist_context_menu.PlaylistContextMenuTests'))
+    git_classes = classes.intersection(('test_documentation.DocumentationLinks', 'test_install_launcher.InstallLauncher'))
+    if (git_classes or standard or playlist_artifacts or legacy) and not shutil.which('git'):
         raise RuntimeError('所选测试组需要 Git')
-    if 'lua' in profiles:
+    if classes.intersection(PROFILES['lua']):
         _required('MPVNET_TEST_LUA51')
         from lua_runtime import load_lua51
         try:
             load_lua51()  # Reject incompatible libraries before helper fixtures run.
         except (OSError, AttributeError) as error:
             raise RuntimeError('无法加载指定的 Lua 5.1 库：' + str(error)) from error
+    if 'test_user_shortcuts.UserShortcuts' in classes:
         _optional_file('MPVNET_NATIVE_INPUT_HELP')
-    if {'helpers', 'install'} & set(profiles):
+    if helpers or legacy:
         powershell_path()
-    helper_root = None
-    if 'helpers' in profiles:
-        if not shutil.which('powershell.exe'):
-            raise RuntimeError('helpers 组需要 PATH 中可用的 powershell.exe')
-        helper_root = _required('MPVNET_TEST_PLAYLIST_ARTIFACTS')
+    if helpers - standard and not shutil.which('powershell.exe'):
+        raise RuntimeError('所选 helper 测试需要 PATH 中可用的 powershell.exe')
+    helper_root = _required('MPVNET_TEST_PLAYLIST_ARTIFACTS') if playlist_artifacts else None
+    if 'test_playlist_files.PlaylistFiles' in helpers:
         _required('MPVNET_TEST_LIBMPV')
         _optional_file('MPVNET_TEST_LIBMPV')
+    if 'test_capture_single_format.CaptureOutputs' in helpers:
         _optional_file('MPVNET_TEST_FFMPEG')
+    if 'test_media_info_data.MediaInfoDataTests' in helpers:
         _optional_file('MPVNET_TEST_MEDIAINFO')
-    if 'install' not in profiles:
-        if helper_root:
-            checked_fixture_root(helper_root, ROOT, mode='unique')
-        return
+    if 'test_settings_window.SettingsWindow' in helpers:
+        _optional_file('MPVNET_TEST_SETTINGS_EXECUTABLE')
+    if legacy:
+        _preflight_legacy(helper_root)
+    elif helper_root:
+        checked_fixture_root(helper_root, ROOT, mode='unique')
+    if 'test_install_launcher.InstallLauncher' in helpers:
+        launcher_compiler()
+    if standard:
+        _preflight_standard()
+
+
+def _preflight_standard():
+    # StandardLifecycle uses the fixed historical config in three WPF migration
+    # scenarios, independently of the older PowerShell installer fixtures.
+    import managed_build
+    from standard_package import FRAMEWORK, REFERENCES
+    from support.legacy_fixtures import RELEASES
+
+    checked_fixture_root(tempfile.gettempdir(), ROOT, mode='unique')
+    managed_build.compiler()
+    managed_build.reference_snapshot(FRAMEWORK, REFERENCES)
+    repo = Path(os.environ.get('MPVNET_LEGACY_RELEASE_REPO', ROOT))
+    for _, commit, _ in RELEASES.values():
+        result = subprocess.run(['git', '-C', str(repo), 'cat-file', '-e', commit + '^{commit}'],
+                                capture_output=True)
+        if result.returncode:
+            raise RuntimeError('缺少固定发行历史：' + commit + '（MPVNET_LEGACY_RELEASE_REPO）')
+
+
+def _preflight_legacy(helper_root):
     packages = {name: package_directory(_required(name)) for name in (
         'MPVNET_LEGACY_PACKAGE', 'MPVNET_MAINTENANCE_PACKAGE',
         'MPVNET_USER_UPGRADE_OLD_PACKAGE', 'MPVNET_USER_UPGRADE_NEW_PACKAGE')}
@@ -204,14 +284,14 @@ def unexpected_skips(result):
     return unexpected
 
 
-def run(profiles, tests, *, stream=None):
-    classes = {name for group in profiles for name in PROFILES[group]}
+def run(profiles, tests, *, suites=(), stream=None):
+    classes = selected_classes(profiles, suites)
     selected = [test for test in tests if test.__class__.__module__ + '.' + test.__class__.__name__ in classes]
     if not selected:
         raise RuntimeError('所选测试组为空')
     result = unittest.TextTestRunner(stream=stream, verbosity=2).run(unittest.TestSuite(selected))
     extra_skips = unexpected_skips(result)
-    summary = {'profiles': list(profiles), 'run': result.testsRun, 'failures': len(result.failures),
+    summary = {'profiles': list(profiles), 'suites': list(suites), 'run': result.testsRun, 'failures': len(result.failures),
                'errors': len(result.errors), 'skipped': len(result.skipped),
                'skipReasons': [{'test': test.id(), 'reason': reason} for test, reason in result.skipped],
                'unexpectedSkips': extra_skips}
@@ -222,23 +302,31 @@ def run(profiles, tests, *, stream=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', action='append', choices=PROFILES, help='可重复指定测试组')
+    parser.add_argument('--suite', action='append', choices=SUITES, help='可重复指定按改动领域选择的场景组合')
     parser.add_argument('--list', action='store_true', help='仅列出测试类与前置条件')
     args = parser.parse_args(argv)
-    if not args.profile and not args.list:
+    if not args.profile and not args.suite and not args.list:
         parser.print_help()
         return 0
     try:
         tests = inventory()
-        profiles = list(dict.fromkeys(args.profile or PROFILES))
+        profiles = list(dict.fromkeys(args.profile or ()))
+        suites = list(dict.fromkeys(args.suite or ()))
         if args.list:
-            for name in profiles:
-                print(name + '：' + REQUIREMENTS[name])
-                for cls in PROFILES[name]:
-                    print('  ' + cls)
+            default_list = not profiles and not suites
+            for registry, names in ((PROFILES, list(PROFILES) if default_list else profiles), (SUITES, suites)):
+                for name in names:
+                    print(name + '：' + REQUIREMENTS[name])
+                    for cls in registry[name]:
+                        print('  ' + cls)
+            if default_list:
+                print('场景组合（使用 --list --suite <名称> 查看覆盖范围）：')
+                for name in SUITES:
+                    print('  ' + name + '：' + REQUIREMENTS[name])
             print('可选检查仅在对应环境变量显式配置后执行；结果不代表完整人工验收。')
             return 0
-        preflight(profiles)
-        return run(profiles, tests)
+        preflight(profiles, suites=suites)
+        return run(profiles, tests, suites=suites)
     except (RuntimeError, OSError, ValueError, KeyError, StopIteration, subprocess.CalledProcessError) as error:
         print('测试未启动：' + str(error), file=sys.stderr)
         return 2

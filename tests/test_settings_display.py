@@ -3,7 +3,8 @@ from pathlib import Path
 import unittest
 
 from lua_runtime import load_lua51
-from support.lua_source import feedback_module, fragment
+from support.lua_source import feedback_module
+from support.lua_sections import LuaSections
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -12,29 +13,30 @@ class SettingsDisplay(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.lua = load_lua51()
-        source = (ROOT / 'config/scripts/modernz.lua').read_text(encoding='utf-8')
+        source = LuaSections((ROOT / 'config/scripts/modernz.lua').read_text(encoding='utf-8'))
+        render = LuaSections(source.block('local function render()'))
         prelude, cases = (ROOT / 'tests/lua/settings_display.lua').read_text(encoding='utf-8').split(
             '-- SOURCE FUNCTIONS ARE INSERTED HERE\n', 1)
         cls.source = '\n'.join([
-            fragment(source, 'local user_opts = {', 'local osc_param = {'), prelude,
-            fragment(source, 'local function kill_animation(', 'local function set_osd('),
-            fragment(source, 'local function get_hidetimeout()', 'local function cache_enabled()'),
-            fragment(source, 'local function show_bar(', 'local function update_tracklist('),
-            fragment(source, 'local function set_bar_visible(', '-- use_down:'),
+            source.block('local user_opts = {', '}'), prelude,
+            source.block('local function kill_animation('),
+            source.through_block('local function get_hidetimeout()', 'local function get_touchtimeout()'),
+            source.through_block('local function show_bar(', 'local function hide_bar('),
+            source.through_block('local function set_bar_visible(', 'local function wc_visible('),
             'local feedback_client = ' + feedback_module() + '.new(mp)',
-            fragment(source, 'local function show_wc()', 'local function handle_touch('),
-            fragment(source, 'local function do_enable_keybindings()', 'local function render()'),
+            source.through_block('local function show_wc()', 'local function mouse_leave()'),
+            source.through_block('local function do_enable_keybindings()', 'local function enable_osc('),
             'local function autohide()\nlocal now=mp.get_time()\n' +
-            fragment(source, '    -- autohide\n', '    -- actual rendering\n') + '\nend',
-            fragment(source, 'local function always_on(', 'local function apply_pause_policy('),
-            fragment(source, 'local function apply_pause_policy(', 'mp.add_key_binding(nil, "progress-toggle"'),
-            fragment(source, 'mp.register_event("shutdown", function()', 'mp.observe_property("track-list"'),
-            fragment(source, 'observe_cached("idle-active", function()', 'mp.observe_property("display-fps"'),
-            fragment(source, '-- read options from config and command-line', '\nload_locale_file()'),
+            render.through_line('    local function run_autohide(', '    run_autohide("wc_showtime",') + '\nend',
+            source.through_block('local function always_on(', 'local function idlescreen_visibility('),
+            source.through_line('local function apply_pause_policy(', 'mp.add_key_binding(nil, "visibility",'),
+            source.through_block('mp.register_event("shutdown", function()', 'mp.register_event("end-file", function()', 'end)'),
+            source.through_block('observe_cached("idle-active", function()', 'mp.observe_property("user-data/mpvnet/track-selector/open"', 'end)'),
+            source.block('opt.read_options(user_opts, "modernz", function(', 'end)'),
             'local settings_model_fixture=(function()\n' +
             (ROOT / 'config/script-modules/user-settings.lua').read_text(encoding='utf-8') + '\nend)()',
             'local function install_settings_owners()\nlocal dofile=function() return settings_model_fixture end\n' +
-            fragment(source, '-- ModernZ applies its own live option', '\nset_virt_mouse_area(') + '\nend',
+            source.through_block('local settings_model = dofile(', 'for _,name in ipairs({') + '\nend',
             cases,
         ])
 
@@ -46,6 +48,9 @@ class SettingsDisplay(unittest.TestCase):
 
     def test_modes_keep_the_bottom_bar_visible_without_changing_visibility(self):
         self.run_case('modes_and_mouse_leave')
+
+    def test_normal_autohide_respects_mouse_and_touch_deadlines_in_milliseconds(self):
+        self.run_case('auto_hide_deadlines')
 
     def test_explicit_modes_use_chinese_feedback_without_changing_values(self):
         self.run_case('explicit_mode_feedback')

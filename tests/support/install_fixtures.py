@@ -31,9 +31,15 @@ def source_worktrees(source):
 
 
 def package_directory(value):
+    """Validate a configuration package for the legacy stub-player fixtures."""
     path = absolute_without_links(value)
     if not (path / 'manifest.json').is_file():
         raise RuntimeError('Missing package manifest: ' + str(path))
+    if (path / 'tools/portable-release.json').is_file():
+        # Full installers validate the real player binary. These fixtures
+        # deliberately supply a non-executable placeholder instead.
+        raise RuntimeError('占位播放器测试需要 build-package.py 生成的配置包或旧版配置发行包，'
+                           '不能使用完整离线安装包的展开目录：' + str(path))
     return path
 
 
@@ -61,6 +67,15 @@ def create_fixture_root(value, source, *, packages=(), mode='new'):
         root = root / ('tests-' + uuid.uuid4().hex[:10])
     root.mkdir(parents=True, exist_ok=False)
     return root
+
+
+def launcher_compiler():
+    """The legacy launcher probe uses the system Framework compiler, not the SDK."""
+    root = os.environ.get('SystemRoot')
+    path = Path(root) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe' if root else None
+    if path is None or not path.is_file():
+        raise RuntimeError('启动器验证需要系统 .NET Framework 64 位 csc.exe')
+    return path
 
 
 def powershell_path():

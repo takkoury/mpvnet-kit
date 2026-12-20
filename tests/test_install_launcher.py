@@ -8,7 +8,7 @@ import tempfile
 import time
 import unittest
 
-from support.install_fixtures import checked_fixture_root
+from support.install_fixtures import checked_fixture_root, launcher_compiler
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -120,7 +120,7 @@ class InstallLauncher(unittest.TestCase):
             folder = Path(temp)
             config = folder / '指定 配置'
             config.mkdir()
-            csc = Path(os.environ['SystemRoot']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+            csc = launcher_compiler()
             adapter = folder / 'KitWebPlayer.exe'
             result = subprocess.run(
                 [csc, '/nologo', '/target:winexe', '/main:WebPlayerProbe', '/out:' + str(adapter),

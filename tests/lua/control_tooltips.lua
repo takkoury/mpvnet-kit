@@ -1,6 +1,7 @@
 -- Only mpv properties, drawing and font measurement are host doubles.
 local state, elements, commands, properties = {}, {}, {}, {}
-local icons = setmetatable({}, {__index = function(_, key) return key end})
+local icons = setmetatable({window = {}, jump = {default = {"back", "forward"}}},
+    {__index = function(_, key) return key end})
 local osc_styles = {tooltip = "{\\fs14}", tooltip_box = "{\\1c&H000000&}"}
 local osc_param = {playresx = 1280, playresy = 720}
 local bidi = {fsi = "", pdi = ""}
@@ -10,6 +11,7 @@ local function get_ytdl_format() return "--test-format" end
 local function exec(_, callback) pending_download = callback end
 local msg = {info = function() end}
 local mp = {
+    get_property = function(name, default) local value = properties[name]; if value == nil then return default end; return value end,
     get_property_native = function(name, default) local value = properties[name]; if value == nil then return default end; return value end,
     get_property_bool = function(name, default) local value = properties[name]; if value == nil then return default end; return value end,
     get_property_number = function(name, default) return properties[name] or default end,
@@ -111,7 +113,7 @@ local function fixture()
     elements, commands, properties = {}, {}, {sid = 1, ["sub-visibility"] = true,
         ["track-list"] = {{id = 1, type = "sub", title = "ordinary"}}, ["osd-width"] = 1280}
     state = {sub_track_count = 1, audio_track_count = 1, volume = 60, speed = 1,
-        duration = 360, mouse_down_counter = 0}
+        duration = 360, mouse_down_counter = 0, playlist_count = 1, chapter_list = {}}
     measurements, measure_unavailable = 0, false
     osc_param.playresx, osc_param.playresy = 1280, 720
     build_controls()

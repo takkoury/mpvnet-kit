@@ -4,7 +4,8 @@ import unittest
 
 from lua_runtime import load_lua51
 
-from support.lua_source import feedback_module, fragment, typed_configuration
+from support.lua_source import feedback_module, typed_configuration
+from support.lua_sections import LuaSections
 
 ROOT = Path(__file__).resolve().parents[1]
 MODERNZ = ROOT / 'config/scripts/modernz.lua'
@@ -14,31 +15,25 @@ class ControlTooltips(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.lua = load_lua51()
-        source = MODERNZ.read_text(encoding='utf-8')
+        source = LuaSections(MODERNZ.read_text(encoding='utf-8'))
+        init = LuaSections(source.block('local function osc_init()'))
+        render = LuaSections(source.block('local function render_elements('))
         prelude, cases = (ROOT / 'tests/lua/control_tooltips.lua').read_text(encoding='utf-8').split(
             '-- SOURCE FUNCTIONS ARE INSERTED HERE\n', 1)
         cls.source = '\n'.join([
-            fragment(source, 'local user_opts = {', 'local osc_param = {'), typed_configuration(ROOT / 'config/script-opts/modernz.conf'),
-            fragment(source, 'local language = {', 'local bidi = {'),
+            source.block('local user_opts = {', '}'), typed_configuration(ROOT / 'config/script-opts/modernz.conf'),
+            source.block('local language = {', '}'),
             'local locale = language.default', prelude,
             'local feedback_client = ' + feedback_module() + '.new(mp)',
-            fragment(source, 'local function show_feedback(', 'local function new_element('),
-            fragment(source, 'local function mult_alpha(', '-- draw tooltip background box and label'),
-            fragment(source, '-- Button hints use a small self-drawn mouse,', 'local function ass_draw_cir_cw('),
-            fragment(source, 'local function new_element(', 'local function add_layout('),
-            fragment(source, 'local function bind_buttons(', '-- format seconds into a time string'),
-            'local function build_controls()\nlocal ne\n',
-            fragment(source, '    -- OSC title\n', '    -- Chapter title\n'),
-            fragment(source, '    --play_pause\n', '    local jump_amount ='),
-            fragment(source, '    --fullscreen\n', '    --screenshot\n'),
-            fragment(source, '    --sub_track\n', '    --volumebar\n'),
-            fragment(source, '    --screenshot\n', '    --file_loop\n'),
-            fragment(source, '    --shuffle\n', '    -- Rendering presets'),
-            fragment(source, '    --speed\n', '    --download\n'),
-            fragment(source, '    --download\n', '    -- cache info\n'),
-            fragment(source, '    -- Time codes display\n', '    -- load layout\n'), 'end',
+            source.through_block('local function show_feedback(', 'local function download_done('),
+            source.through_block('local function mult_alpha(', 'local function ass_append_alpha('),
+            source.through_block('local button_tooltip = {}', 'function button_tooltip.render('),
+            source.block('local function new_element('),
+            source.through_block('local function bind_buttons(', 'local function control_tooltip('),
+            'local function build_controls()\n',
+            init.before('    local pl_count =', '    if state.is_image then'), 'end',
             'local function render_hint(element)\nlocal elem_ass = new_ass()\n',
-            fragment(source, '            local seeking_with_force_tooltip =', '        end\n\n        master_ass:merge(elem_ass)'),
+            render.through_block('            local seeking_with_force_tooltip =', '            if element.tooltipF ~= nil'),
             'if #elem_ass.ops > 0 then drawn = {ass = elem_ass} end\nreturn elem_ass\nend', cases,
         ])
 

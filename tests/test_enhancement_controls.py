@@ -5,7 +5,8 @@ import unittest
 from lua_runtime import load_lua51
 
 
-from support.lua_source import feedback_module, fragment
+from support.lua_source import feedback_module
+from support.lua_sections import LuaSections
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'config/scripts/enhancement-controls.lua'
@@ -70,24 +71,24 @@ class ModernzEnhancementFooter(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.lua = load_lua51()
-        source = MODERNZ.read_text(encoding='utf-8')
+        source = LuaSections(MODERNZ.read_text(encoding='utf-8'))
         prelude, cases = (ROOT / 'tests/lua/modernz_enhancement.lua').read_text(encoding='utf-8').split(
             '-- SOURCE FUNCTIONS ARE INSERTED HERE\n', 1)
         cls.source = '\n'.join([
             prelude,
-            fragment(source, 'local function osc_color_convert(', 'local osc_styles'),
-            fragment(source, 'local function ass_draw_rr_h_cw(', 'local function get_hidetimeout()'),
-            fragment(source, 'local function mult_alpha(', '-- draw tooltip background box and label'),
-            fragment(source, 'local function get_hitbox_coords(', 'local function get_slider_ele_pos_for('),
-            fragment(source, 'close_popover = function()', 'local function enhancement_ready('),
-            fragment(source, 'local function enhancement_ready(', 'local function prepare_elements()'),
-            fragment(source, 'local function new_element(', '-- Local panels for the default layout'),
-            fragment(source, 'local function setup_local_popovers()', 'local function update_popover()'),
-            fragment(source, 'local function prepare_elements()', '--\n-- Element Rendering'),
-            fragment(source, 'local function update_popover()', '-- Window Controls'),
-            fragment(source, 'local function reset_timeout()', 'local function do_enable_keybindings()'),
-            fragment(source, 'mp.observe_property("user-data/mpvnet/enhancement"',
-                     'mp.observe_property("user-data/mpvnet/capture"'),
+            source.block('local function osc_color_convert('),
+            source.block('local function ass_draw_rr_h_cw('),
+            source.through_block('local function mult_alpha(', 'local function ass_append_alpha('),
+            source.through_block('local function get_hitbox_coords(', 'local function limit_range('),
+            source.through_block('close_popover = function()', 'local function set_popover('),
+            source.through_block('local function enhancement_ready(', 'local function render_enhancement_footer('),
+            source.through_block('local function new_element(', 'function responsive_osc.setup_more()'),
+            source.block('local function setup_local_popovers()'),
+            source.block('local function prepare_elements()'),
+            source.block('local function update_popover()'),
+            source.through_block('local function reset_timeout()', 'local function process_event('),
+            source.through_block('mp.observe_property("user-data/mpvnet/enhancement"',
+                                 'mp.observe_property("user-data/mpvnet/web-resume-available"', 'end)'),
             cases,
         ])
 

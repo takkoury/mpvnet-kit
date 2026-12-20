@@ -100,6 +100,39 @@ end
 local function pause(value) observers.pause('pause',value) end
 local function visible() eq(state.enabled,true);eq(state.osc_visible,true) end
 
+function auto_hide_deadlines()
+    fixture('auto')
+    user_opts.deadzone_hide = 'timeout'
+    show_osc()
+    show_wc()
+    now = 1
+    mouse_leave()
+    now = 1.499
+    autohide()
+    eq(state.osc_visible, true)
+    eq(state.wc_visible, true)
+    now = 1.5
+    autohide()
+    eq(state.osc_visible, false)
+    eq(state.wc_visible, false)
+
+    -- Touch can extend automatic visibility past the mouse deadline.
+    show_osc()
+    state.touchtime = 1.75
+    now = 2
+    autohide()
+    eq(state.osc_visible, true)
+    now = 2.25
+    autohide()
+    eq(state.osc_visible, false)
+
+    fixture('always')
+    now = 10
+    autohide()
+    eq(state.osc_visible, true)
+    eq(state.wc_visible, true)
+end
+
 function modes_and_mouse_leave()
     for _,mode in ipairs({'auto','always','never'}) do
         fixture(mode)

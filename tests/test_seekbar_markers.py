@@ -5,7 +5,7 @@ import unittest
 from lua_runtime import load_lua51
 
 
-from support.lua_source import fragment
+from support.lua_sections import LuaSections
 
 ROOT = Path(__file__).resolve().parents[1]
 MODERNZ = ROOT / 'config/scripts/modernz.lua'
@@ -15,20 +15,20 @@ class SeekbarMarkers(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.lua = load_lua51()
-        source = MODERNZ.read_text(encoding='utf-8')
+        source = LuaSections(MODERNZ.read_text(encoding='utf-8'))
         fixture = (ROOT / 'tests/lua/seekbar_markers.lua').read_text(encoding='utf-8')
         prelude, cases = fixture.split('-- SOURCE FUNCTIONS ARE INSERTED HERE\n', 1)
         cls.source = '\n'.join([
-            fragment(source, 'local user_opts = {', 'local osc_param = {'), prelude,
-            fragment(source, 'local function scale_value(', '-- returns the position of an object'),
-            fragment(source, 'local function get_element_hitbox(', 'local function add_area('),
-            fragment(source, 'local function ass_append_alpha(', 'local function ass_draw_rr_h_cw('),
-            fragment(source, 'local function get_chapter(possec)', '-- Computes handle position'),
-            fragment(source, 'local function get_seekbar_handle_pos(', 'local function render_persistent_progress('),
-            fragment(source, 'format_time = function(seconds)', 'local function build_cache_seek_ranges('),
+            source.block('local user_opts = {', '}'), prelude,
+            source.block('local function scale_value('),
+            source.through_block('local function get_element_hitbox(', 'local function mult_alpha('),
+            source.through_block('local function ass_append_alpha(', 'local function ass_draw_cir_cw('),
+            source.block('local function get_chapter('),
+            source.through_block('local function get_seekbar_handle_pos(', 'local function render_elements('),
+            source.block('format_time = function('),
             'local tick = function() end\nlocal tick_delay = 0.03',
-            fragment(source, 'local function request_tick()', 'local function request_init()'),
-            fragment(source, 'mp.observe_property("ab-loop-a"', 'observe_cached("osd-dimensions"'),
+            source.block('local function request_tick()'),
+            source.through_line('mp.observe_property("ab-loop-a"', 'mp.observe_property("ab-loop-b"'),
             cases,
         ])
 

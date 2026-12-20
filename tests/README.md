@@ -9,24 +9,35 @@ python -B dev-tools/run-tests.py --list
 python -B dev-tools/run-tests.py --profile core
 ```
 
-无参数只显示帮助。`--list` 是测试类归组及前置条件的完整索引，不执行测试；`--profile` 可以重复指定。
+无参数只显示帮助。原有四个 `--profile`（`core`、`lua`、`helpers`、`install`）是完整测试类归组。`--suite` 按改动领域选择跨组场景。两个参数均可重复指定或混用，同一测试只执行一次。无筛选的 `--list` 列出完整归组及场景组合，指定组合可查看其确切测试类和前置条件，均不执行测试。
 
-| 改动领域 | 建议组 | 主要条件与证据边界 |
+```powershell
+python -B dev-tools/run-tests.py --list --suite installer
+python -B dev-tools/run-tests.py --suite settings
+python -B dev-tools/run-tests.py --profile core --suite network
+```
+
+| 改动领域 | 建议入口 | 主要条件与证据边界 |
 | --- | --- | --- |
-| 开发工具、包清单、文档链接、菜单清单、弹幕转换 | `core` | Python 标准库与 Git；不验证真实播放器界面 |
-| 控制栏、字幕、播放反馈、快捷键及队列的 Lua 逻辑 | `core` + `lua` | 显式提供 Lua 5.1 库；host doubles 不替代真实 mpv 输入派发或视觉验收 |
-| 截图导出、播放列表、快捷键窗口及用户配置 helper | `helpers` | Windows PowerShell 与 Git；Playlist 指定证据目录；默认是 NoShow、合成输入与原生控件逻辑检查 |
-| 目录识别、旧版识别、安装、更新、还原及用户设置保留 | `core` + `install` | Windows PowerShell、Git 完整旧发行历史、生成包及全新夹具目录；不启动占位播放器，不等同断电或人工操作验收 |
+| 开发工具、包清单、文档链接、菜单清单、弹幕转换 | `--profile core` | Python 标准库与 Git。不验证真实播放器界面 |
+| WPF 安装器、便携 ZIP、标准安装、加装及便携维护事务、Windows 外壳 | `--suite installer` | Windows PowerShell、Git（含 0.7.0/M5 固定历史）、本地 .NET 10 SDK 与 Framework 4.7.2 引用程序集。合成附件和外壳计划 |
+| 旧 PowerShell 安装路径、旧版备份、旧收据维护、兼容窗口及旧启动入口 | `--suite installer-legacy` | 原 `install` 组的全部条件（见下文），并需 PATH 中的 powershell.exe 与 .NET Framework（含系统 csc）以执行旧启动和隐藏窗口检查 |
+| 常用设置、快捷键、用户配置保存及设置窗口 | `--suite settings` | Lua 5.1、Windows PowerShell（含 PATH）与 Framework/WPF 运行环境。合成存储和隐藏窗口 |
+| 网络选轨、回到网页、直播重进、点播恢复、在线队列及相关控制栏行为 | `--suite network` | 已有 Lua 5.1 共享库。使用合成站点响应与调用替身 |
+| 控制栏、字幕、播放反馈、快捷键及队列的全部 Lua 回归 | `--profile lua` | Lua 5.1。真实 mpv 输入派发及视觉效果另行验收 |
+| 截图导出、播放列表、设置及其他 Windows helper 的全部回归 | `--profile helpers` | Windows PowerShell、Git 与固定旧发行历史、本地 .NET 10 SDK、Framework 4.7.2 引用程序集。Playlist 专用 libmpv 和证据目录 |
 
-执行器先检查全部所选组的必要条件，再运行测试。缺少必要条件、失败或意外跳过都会返回非零；返回零只表示所选组通过。末尾摘要列出执行、失败、跳过数量及原因。新增测试类必须归入一组，发现遗漏或重复时入口会停止。
+执行器先预检所选测试需要的条件，再运行测试。缺少必要条件、失败或意外跳过都会返回非零。返回零只表示此次所选测试通过。末尾摘要列出本次组及场景组合、执行、失败、跳过数量及原因。新增测试类必须归入一组，发现遗漏、重复归组或场景组合引用无效测试类时入口会停止。
 
 ### 标准安装、加装与便携安装
 
-[构建测试](test_standard_package.py)归入 `core`，用合成附件核对构建输入白名单、嵌入顺序、独立 ZIP、摘要和失败时不发布半成品。[Windows 外壳测试](test_standard_shell.py)与[安装生命周期测试](test_standard_lifecycle.py)归入 `helpers`。可使用有本地 .NET 10 SDK、Framework 4.7.2 引用程序集及 Windows PowerShell 的 Windows 开发机单独执行。
+安装器的默认维护回归使用以下组合。
 
 ```powershell
-python -B -m unittest discover -s tests -p 'test_standard_*.py' -v
+python -B dev-tools/run-tests.py --suite installer
 ```
+
+该组合包含 [包清单与打包](test_package_build.py)、[WPF 构建输入与流程](test_standard_package.py)、[便携 ZIP](test_portable_zip.py)、[Windows 外壳](test_standard_shell.py) 和 [安装生命周期](test_standard_lifecycle.py)。构建测试模拟编译与打包的边界。外壳及生命周期测试实际编译相应 C# 核心。使用本地 Windows PowerShell、.NET 10 SDK、Framework 4.7.2 引用程序集以及含固定 0.7.0/M5 历史的 Git 仓库。测试在系统临时目录（须位于源码和个人播放器之外）自行创建合成资料，无需发行附件、预先生成包、libmpv 或 Playlist 证据目录。加装的嵌套维护夹具会核对实际路径长度。系统临时目录过长时，先将本次进程的 `TEMP`、`TMP` 指向一个较短的全新仓外目录。完整发行 EXE 构建及真实 WPF 窗口仍按开发说明验证。
 
 外壳测试不登记应用。生命周期测试编译实际核心，使用全新的仓外临时目录、合成 ZIP 和进程内的模拟登记。它覆盖两次中断恢复、外部改动、移除和重装、缓存缺失、清理白名单及命令行预览。测试替身不在正式构建输入中。另按[开发说明](../CONTRIBUTING.md)使用隔离的 Windows 标准账户检查真实应用登记、实际双击、网页选择、修复、升级和卸载后的残留。
 
@@ -34,11 +45,24 @@ python -B -m unittest discover -s tests -p 'test_standard_*.py' -v
 
 [便携版场景](fixtures/portable_lifecycle.cs)检查按所在目录管理、搬动和复制、原路径复用、无缓存修复与移除、跨实例占用、网页关联与快捷方式的归属，以及中断后的恢复。换盘用例用两个独立安装轮流使用同一目录模拟相同盘符。外壳测试另核验启动器从自身位置定位播放器和配置。实际移动介质、换电脑和 Windows 登记仍需在相应环境中验收。
 
-[旧版接续](fixtures/legacy_lifecycle.cs)从 0.7.0 和 M5 对应提交生成真实配置。浅克隆可用 `MPVNET_LEGACY_RELEASE_REPO` 指向包含历史的本地仓库，历史缺失时报告跳过。[撤回更新](fixtures/undo_update.cs)检查版本差异备份、原件、缺失组件补件和恢复边界。[网页切换](fixtures/web_switch.cs)检查不同安装的指向、取消预览、来源变化和中断恢复。每个生命周期测试使用独立的 Windows 互斥量，真实协议、系统设置及界面操作另在隔离机验收。
+[旧版接续](fixtures/legacy_lifecycle.cs)从 0.7.0 和 M5 对应提交生成真实配置。浅克隆可用 `MPVNET_LEGACY_RELEASE_REPO` 指向包含历史的本地仓库。统一入口在固定历史缺失时拒绝启动。[撤回更新](fixtures/undo_update.cs)检查版本差异备份、原件、缺失组件补件和恢复边界。[网页切换](fixtures/web_switch.cs)检查不同安装的指向、取消预览、来源变化和中断恢复。每个生命周期测试使用独立的 Windows 互斥量，真实协议、系统设置及界面操作另在隔离机验收。
 
 ### 网络播放回归
 
-分享链接、网页接续和断流重试见 [NetworkPlayback](test_network_playback.py) 与 [WebResume](test_web_resume.py)。前者也覆盖直播状态、过期回调及选轨再次重载时的断点。片单展开与队列身份见 [PlaylistInputController](test_playlist_input_controller.py)，在线选轨、回退和跨集沿用见 [OnlineTracks](test_online_tracks.py)。这些用例归入 `lua`，使用合成的站点返回值。剪贴板文案识别由 `helpers` 中的 [PlaylistInput](test_playlist_input.py) 使用实际 C# 处理。站点可用性、浏览器交接和可见提示需另行实播核对。
+```powershell
+$env:MPVNET_TEST_LUA51 = 'C:/path/to/lua51.dll'
+python -B dev-tools/run-tests.py --suite network
+```
+
+分享链接、网页接续和断流重试见 [NetworkPlayback](test_network_playback.py) 与 [WebResume](test_web_resume.py)。前者也覆盖直播状态、过期回调及选轨再次重载时的断点。片单展开与队列身份见 [PlaylistInputController](test_playlist_input_controller.py)，在线选轨、回退和跨集沿用见 [OnlineTracks](test_online_tracks.py) 与 [TrackSelection](test_track_selection.py)，在线画质和网页返回入口见 [ResponsiveOsc](test_responsive_osc.py)。场景均在真实 Lua 源码上使用合成的站点返回值与播放器调用替身。
+
+涉及剪贴板文案识别的改动另用实际 C# [PlaylistInput](test_playlist_input.py) 定向回归，需本地 .NET 10 SDK 与 Framework 4.7.2 引用程序集。
+
+```powershell
+python -B -m unittest discover -s tests -p test_playlist_input.py -v
+```
+
+涉及网页用户脚本或指南时，可另用 [browser_handoff.mjs](fixtures/browser_handoff.mjs) 与 [browser_guide.mjs](fixtures/browser_guide.mjs)，需要已有 Node.js 22+、Chromium 和新的仓外证据目录。指南夹具另需 Windows PowerShell。站点可用性、真实取流、浏览器交接和可见提示仍需按改动实际试用。
 
 ## 右键菜单扩展
 
@@ -86,6 +110,8 @@ python -B dev-tools/test-context-menu.py --assembly config/extensions/KitContext
 
 `SettingsDisplay` 同属 lua，执行实际 ModernZ 的显隐、暂停及临时显示代码，覆盖续期、超时、手动显隐和媒体切换。`SettingsWindow` 另检查预览与保存区在宽窄窗口中不重叠。DWM 实际画面是否包含字幕与控制栏仍须用隔离播放器观察，不能由这些替身测试代替。
 
+设置及快捷键的一次完整定向回归可使用 `--suite settings`，包括上述 Lua 控制层及用户偏好、存储、快捷键窗口、内嵌快捷键面板、关闭、标题栏和预览几何。预编译资产及用户文件排除项由 `SettingsBuild`、`UserPreferencesExport` 覆盖。该组合使用已有 Lua 库及 Windows PowerShell/WPF，无需本地 .NET SDK、libmpv 或 Playlist 证据目录。修改预编译资产时的实际重建仍按开发说明执行。
+
 设置窗口预编译资产由core中的`SettingsBuild`检查源码摘要、过期／缺失输入、输出路径隔离及打包不调用SDK。设置Lua回归另检查直接EXE启动、重复打开共享会话、保存仍走原storage helper以及EXE缺失的源码回退。设置`MPVNET_TEST_SETTINGS_EXECUTABLE`为已构建EXE的绝对路径后，`SettingsWindow`同一组隐藏WPF断言直接运行该EXE；非法路径会失败，不静默退回源码。`window_ipc.ps1 -Editor Settings -SourcePath <EXE> -Mode ClientClose/ParentExit`验证预编译入口的实际就绪、关闭、错误token和父退出；源入口原有IPC检查保留。
 
 预备回归覆盖单一隐藏会话、订阅前打开、正确／错误token、重建不复用草稿、静默且有界的失败以及退出清理。WPF验证模式不创建设置HWND，原生Hidden预备及真正显示另由隔离宿主验证。`window_ipc.ps1 -Editor Settings -SourcePath <settings-window.ps1> -Mode QueuedClientClose`只用于源码探针：停用维护Timer并在Run前写入多于64条消息，验证事件驱动读取、批次续跑及关闭序号；该测试开关不进入正式程序。
@@ -99,7 +125,7 @@ $env:MPVNET_TEST_PLAYLIST_ARTIFACTS = 'C:/Temp/mpvnet-kit-checks/playlist'
 python -B dev-tools/run-tests.py --profile lua --profile helpers
 ```
 
-helpers 组还需 PATH 中的 Git 和 `powershell.exe`，与现有 helper 用例的实际调用一致。Lua 路径无效或库不兼容会在夹具创建前报错。
+helpers 全组也需要 Git 的固定旧发行历史（见安装回归）、本地 .NET 10 SDK 与 Framework 4.7.2 引用程序集，以及 PATH 中的 Git 和 `powershell.exe`，与现有 helper 用例的实际调用一致。Lua 路径无效或库不兼容会在夹具创建前报错。
 
 下表列出允许跳过的用例及其可选条件。运行结果会列出实际跳过的项目。
 
@@ -116,7 +142,9 @@ helpers 组还需 PATH 中的 Git 和 `powershell.exe`，与现有 helper 用例
 
 更新检查的`UpdateController`归入lua，覆盖启动设置、显式唤回、禁用、退出与迟到请求；`UpdateCheckTests`归入helpers，通过注入的传输验证版本／官方响应、跨实例节流和通知状态，并检查预编译窗口的只读构造与请求校验。网络夹具不使用个人配置，也不把替身响应当作真实GitHub连通性证据。正式的窗口焦点、全屏显示和观感仍需隔离宿主及用户体验确认。
 
-先按 [开发说明](../CONTRIBUTING.md#生成测试包)生成新的仓外测试包。用户设置升级测试要求旧包的运行文件严格包含于新包；迁移验证分别使用真实 v0.3.0 和 v0.4.0 完整发行包，每次换用新的夹具根目录。旧包可从已保留的 Release 产物或本仓库对应 Git 提交取得，不能指向个人配置目录。
+`installer-legacy` 专门验证保留的旧版 PowerShell 安装、备份、维护事务和用户设置升级，并执行旧 `Install.cmd` 启动及 WinForms 隐藏窗口检查。原有 `--profile install` 仍只选择四个旧安装维护类。先按[开发说明](../CONTRIBUTING.md#生成测试包)用 `build-package.py` 生成新的仓外配置包。旧版备份、维护与用户设置升级测试使用占位播放器。完整离线 EXE 的展开目录会核对真实播放器，不能用于这三组测试。
+
+用户设置升级要求新包保留旧包的运行文件并增加新文件。旧包可从 v0.3.0 的发行提交直接展开，或用 v0.4.0 提交中的构包工具和清单生成。分别验证两版时请更换夹具根目录，不能指向个人配置目录。
 
 ```powershell
 # 四个 ROOT 都必须尚不存在，且彼此独立、与所有输入包分离。
@@ -128,7 +156,7 @@ $env:MPVNET_MAINTENANCE_PACKAGE = 'C:/Temp/mpvnet-kit-trial/package'
 $env:MPVNET_USER_UPGRADE_ROOT = 'C:/Temp/mpvnet-kit-checks/run-01/user-upgrade'
 $env:MPVNET_USER_UPGRADE_OLD_PACKAGE = 'C:/Temp/mpvnet-kit-old-package'
 $env:MPVNET_USER_UPGRADE_NEW_PACKAGE = 'C:/Temp/mpvnet-kit-trial/package'
-python -B dev-tools/run-tests.py --profile core --profile install
+python -B dev-tools/run-tests.py --suite installer-legacy
 ```
 
 `MPVNET_LEGACY_RELEASE_REPO` 默认当前仓库；仅在使用另一份完整历史副本时指定。测试按 `tools/legacy-releases.json` 中的固定提交读取并核对旧文件，不联网拉取历史。预检会确认输出目录不在本仓库及工作树内、不经过链接，也不与输入包重叠；各组保留自己的文件／目录快照断言及 stdout、stderr 证据。
@@ -167,7 +195,7 @@ Playlist主窗识别夹具在自建的非输入桌面创建原生主窗与弹出
 
 高级主／次字幕复用两组检查：全量sub列表不污染原始轨道、另一槽占用行及提示、点击／键盘／搜索不提交占用项、提交时重查另一槽、auto当前轨解析、只写目标槽、显隐与ASS覆盖保持、普通字幕过滤和占用反馈、回读失败及旧会话隔离。合成Bilibili Danmaku命名轨的核心检查仅验证槽与属性，不等于真实插件ASS／overlay渲染或网络加载验证。
 
-需要运行四组时，在依赖和各目录均准备好后执行：
+需要完整运行全部测试时，在依赖和各目录均准备好后执行四个原有组。
 
 ```powershell
 python -B dev-tools/run-tests.py --profile core --profile lua --profile helpers --profile install
@@ -177,6 +205,8 @@ python -B dev-tools/run-tests.py --profile core --profile lua --profile helpers 
 
 ## 维护测试辅助
 
-`support/lua_source.py` 统一片段提取，分别保留字符串和类型化的配置注入；`lua_runtime.py` 只封装已有 Lua 库调用。`support/install_fixtures.py` 统一路径预检、PowerShell 定位、固定发行读取和子进程证据保存，不替各测试定义业务快照。开发工具通过 `support/dev_imports.py` 的单点路径配置普通导入，不执行 CLI 来获取函数。
+ModernZ 的局部测试用 [LuaSections](support/lua_sections.py) 定位唯一的代码行，按缩进取完整声明或回调。需要检查函数内部时先限定所属函数。修改纯注释不会影响定位，但重排语句、改名或调整缩进时仍可能需要同步测试。通用配置注入和其余片段夹具见 [lua_source.py](support/lua_source.py)。[lua_runtime.py](lua_runtime.py) 负责调用已有 Lua 5.1 库。
 
-完整离线 EXE 的定向复测可运行 `python -B tests/fixtures/inno_install_flow.py <安装程序.exe> <全新仓外目录>`。该夹具在启动安装器前验证子进程使用独立用户目录，然后验证解包、首次安装、同版本补装 yt-dlp 和 Deno、保存选择及关闭。
+`support/install_fixtures.py` 统一路径预检、PowerShell 定位、固定发行读取和子进程证据保存，不替各测试定义业务快照。开发工具通过 `support/dev_imports.py` 的单点路径配置普通导入，不执行 CLI 来获取函数。
+
+使用 `--backend inno` 生成的旧版兼容 EXE 可运行 `python -B tests/fixtures/inno_install_flow.py <安装程序.exe> <全新仓外目录>`。该夹具在启动安装器前验证子进程使用独立用户目录，然后验证解包、首次安装、同版本补装 yt-dlp 和 Deno、保存选择及关闭。

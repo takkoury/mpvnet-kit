@@ -5,7 +5,8 @@ import unittest
 
 from lua_runtime import load_lua51
 
-from support.lua_source import fragment, typed_configuration
+from support.lua_source import typed_configuration
+from support.lua_sections import LuaSections
 
 ROOT = Path(__file__).resolve().parents[1]
 MODERNZ = ROOT / 'config/scripts/modernz.lua'
@@ -15,27 +16,29 @@ class ResponsiveOsc(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.lua = load_lua51()
-        source = MODERNZ.read_text(encoding='utf-8')
+        source = LuaSections(MODERNZ.read_text(encoding='utf-8'))
+        init = LuaSections(source.block('local function osc_init()'))
         prelude, cases = (ROOT / 'tests/lua/responsive_osc.lua').read_text(encoding='utf-8').split(
             '-- SOURCE FUNCTIONS ARE INSERTED HERE\n', 1)
         cls.source = '\n'.join([
-            fragment(source, 'local user_opts = {', 'local osc_param = {'), typed_configuration(ROOT / 'config/script-opts/modernz.conf'), prelude,
-            fragment(source, 'local language = {', 'local bidi = {'), 'local locale = language.default',
-            fragment(source, 'local function ass_draw_rr_h_cw(', 'local function get_hidetimeout()'),
-            fragment(source, 'local function scale_value(', '-- returns the position of an object'),
-            fragment(source, 'local function get_time_codes_width()', 'local function mult_alpha('),
-            fragment(source, 'local function mult_alpha(', '-- draw tooltip background box and label'),
-            fragment(source, 'local function set_volume(', 'local function window_controls_enabled()'),
-            fragment(source, 'close_popover = function()', 'local function prepare_elements()'),
-            fragment(source, 'local function new_element(', '-- Local panels for the default layout'),
-            fragment(source, 'local function setup_local_popovers()', '-- Window Controls'),
-            fragment(source, 'local layouts = {}', 'layouts["compact"] = function ()'),
-            fragment(source, 'local function prepare_elements()', '--\n-- Element Rendering'),
-            fragment(source, 'local function bind_buttons(', '-- format seconds into a time string'),
-            'local function build_volume_sources()\nlocal ne\n' + fragment(source, '    -- vol_ctrl\n', '    -- zoom in/out helper') + '\nend',
-            fragment(source, 'local function reset_timeout()', 'local function do_enable_keybindings()'),
-            fragment(source, 'local function request_init_resize()', 'local function render_wipe('),
-            fragment(source, 'observe_cached("speed", function()', 'mp.observe_property("user-data/mpvnet/enhancement"'),
+            source.block('local user_opts = {', '}'), typed_configuration(ROOT / 'config/script-opts/modernz.conf'), prelude,
+            source.block('local language = {', '}'), 'local locale = language.default',
+            source.block('local function ass_draw_rr_h_cw('),
+            source.block('local function scale_value('),
+            source.through_block('local function get_time_codes_width()', 'local function get_slider_value('),
+            source.through_block('local function mult_alpha(', 'local function ass_append_alpha('),
+            source.block('local function set_volume('),
+            source.through_block('close_popover = function()', 'local function render_enhancement_footer('),
+            source.through_block('local function new_element(', 'function responsive_osc.setup_more()'),
+            source.through_block('local function setup_local_popovers()', 'local function update_popover()'),
+            source.through_block('local layouts = {}', 'layouts["default"] = function'),
+            source.block('local function prepare_elements()'),
+            source.through_block('local function bind_buttons(', 'local function control_tooltip('),
+            'local function build_volume_sources()\nlocal ne\n'
+            + init.through_line('    ne = new_element("vol_ctrl",', '    bind_buttons("volumebar")') + '\nend',
+            source.through_block('local function reset_timeout()', 'local function process_event('),
+            source.block('local function request_init_resize()'),
+            source.block('observe_cached("speed", function()', 'end)'),
             cases,
         ])
 
