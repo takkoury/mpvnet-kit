@@ -4,6 +4,7 @@ import json
 import unittest
 
 from lua_runtime import load_lua51
+from support.lua_source import playback_host
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,3 +31,8 @@ class OnlineTracks(unittest.TestCase):
 
     def test_same_playlist_resolves_choices_independently(self):
         self.lua.execute(self.source + '\ncheck_continuation()')
+
+    def test_explicit_reload_through_automatic_format_reopens(self):
+        for action in ('success', 'fallback', 'stop', 'different-entry', 'stale', 'manual'):
+            with self.subTest(action=action):
+                self.lua.execute(self.source + f'\ncheck_explicit_reload({playback_host()}, "{action}")')

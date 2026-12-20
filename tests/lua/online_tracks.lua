@@ -88,6 +88,71 @@ function check_reload(user_moved)
     assert(commands==2)
 end
 
+-- Exercise the real playback and selection listeners together. A playlist
+-- preference can reopen the same item before it has ever reached file-loaded.
+function check_explicit_reload(h, action)
+    local p, key = h.props, h.bindings
+    local url = 'https://www.youtube.com/watch?v=EFGHabcdefg'
+    local utils = package.loaded['mp.utils']
+    utils.parse_json = function() return data end
+    local tracks = M.new(h.mp, utils)
+    data.id = 'EFGHabcdefg'
+    p.playlist = {{id=17, filename=url}}
+    p['user-data/mpv/ytdl/json-subprocess-result/stdout'] = 'fixture'
+    p['audio-params/samplerate'], p['time-pos'], p.seekable = 48000, 30, true
+    p.vid, p.aid = 'auto', 'auto'
+    local function start(video, id)
+        data.requested_formats = {video, en}
+        p['video-params/h'] = video.height
+        p['file-local-options/ytdl-format'] = 'default'
+        h.start(id or 17, url)
+    end
+    local function loaded()
+        h.hooks.on_preloaded[45]()
+        h.hooks.on_preloaded[80]()
+        h.emit('file-loaded')
+        h.emit('playback-restart')
+    end
+    start(hd); loaded()
+    assert(tracks.switch('video', tracks.catalog().video[2].row_id))
+    h.finish('stop'); start(sd); loaded()
+    key['save-mark']()
+    p['ab-loop-a'], p['ab-loop-b'], p['ab-loop-count'] = 2, 11, '2'
+    key.reload(); h.finish('stop')
+    local before = #h.commands
+    start(hd)
+    local cmd = h.commands[#h.commands]
+    assert(#h.commands>before and cmd[1]=='playlist-play-index' and cmd[2]=='current')
+    h.finish('stop')
+    if action=='stop' then
+        h.change('idle-active', true); h.emit('idle')
+    end
+    start(sd, action=='different-entry' and 29 or 17)
+    if action=='fallback' then
+        h.finish('error')
+        assert(h.commands[#h.commands][1]=='playlist-play-index')
+        start(hd)
+    elseif action=='stale' or action=='manual' then
+        h.finish('stop')
+        if action=='manual' then
+            assert(tracks.switch('video', tracks.catalog().video[1].row_id))
+        end
+        start(action=='manual' and hd or sd)
+    end
+    p.pause=true
+    loaded()
+    assert(p.pause)
+    key['jump-mark']()
+    if action=='success' or action=='fallback' then
+        assert(p['ab-loop-a']==2 and p['ab-loop-b']==11 and p['ab-loop-count']=='2')
+        local seek = h.commands[#h.commands]
+        assert(seek[1]=='seek' and seek[2]==30)
+    else
+        assert(p['ab-loop-a']=='no' and p['ab-loop-b']=='no')
+        assert(h.messages[#h.messages]=='尚无播放标记')
+    end
+end
+
 function check_continuation()
     local hooks, events, observers, commands = {}, {}, {}, 0
     local items = {{id=7,filename='one'},{id=31,filename='two'},{id=29,filename='three'}}

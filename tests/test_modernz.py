@@ -1,12 +1,11 @@
 """Execute ModernZ's real input functions with layout and mpv host doubles."""
-import json
 from pathlib import Path
 import unittest
 
 from lua_runtime import load_lua51
 
 
-from support.lua_source import feedback_module, fragment, string_configuration
+from support.lua_source import fragment, playback_host, string_configuration
 from support.lua_sections import LuaSections
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +19,6 @@ class ModernzInteractions(unittest.TestCase):
         source = LuaSections(MODERNZ.read_text(encoding='utf-8'))
         init = LuaSections(source.block('local function osc_init()'))
         playlist = (ROOT / 'config/scripts/playlist-controls.lua').read_text(encoding='utf-8')
-        feedback = (ROOT / 'config/scripts/playback-feedback.lua').read_text(encoding='utf-8')
         fixture = (ROOT / 'tests/lua/modernz_interactions.lua').read_text(encoding='utf-8')
         prelude, cases = fixture.split('-- SOURCE FUNCTIONS ARE INSERTED HERE\n', 1)
         pieces = [
@@ -33,8 +31,9 @@ class ModernzInteractions(unittest.TestCase):
             source.block('local function prepare_elements()'),
             fragment(playlist, 'local function queue()', 'local function find_id('),
             fragment(playlist, 'local function step(direction)', 'local function action('),
-            'local feedback_client = ' + feedback_module() + '.new(mp)',
-            fragment(feedback, 'local function show_speed()', 'local seek_timer ='),
+            'local playback = ' + playback_host(),
+            'playback.mp.commandv, playback.mp.osd_message = mp.commandv, mp.osd_message',
+            'playback.mp.get_property_number = mp.get_property_number',
             source.through_block('close_popover = function()', 'local function set_popover('),
             source.block('local function update_popover()'),
             source.through_block('local function reset_timeout()', 'local function process_event('),

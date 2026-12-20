@@ -205,6 +205,8 @@ python -B dev-tools/run-tests.py --profile core --profile lua --profile helpers 
 
 ## 维护测试辅助
 
+Lua 回归优先从完整模块或控制器入口驱动操作，检查公开状态、命令与反馈。[播放控制器夹具](lua/playback_host.lua)按注册顺序派发事件，允许同一事件有多个订阅者。[来源与取流准备](lua/network_open.lua)直接加载生产模块，模拟代理、短链和超时返回。在线选轨重开、错误回退与队列身份由完整控制器和选轨模块联动验证。测试替身不能代替真实播放器的时序验证。
+
 ModernZ 的局部测试用 [LuaSections](support/lua_sections.py) 定位唯一的代码行，按缩进取完整声明或回调。需要检查函数内部时先限定所属函数。修改纯注释不会影响定位，但重排语句、改名或调整缩进时仍可能需要同步测试。通用配置注入和其余片段夹具见 [lua_source.py](support/lua_source.py)。[lua_runtime.py](lua_runtime.py) 负责调用已有 Lua 5.1 库。
 
 `support/install_fixtures.py` 统一路径预检、PowerShell 定位、固定发行读取和子进程证据保存，不替各测试定义业务快照。开发工具通过 `support/dev_imports.py` 的单点路径配置普通导入，不执行 CLI 来获取函数。

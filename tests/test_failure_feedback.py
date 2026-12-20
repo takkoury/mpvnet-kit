@@ -9,7 +9,7 @@ import unittest
 
 from lua_runtime import load_lua51
 
-from support.lua_source import feedback_module, fragment
+from support.lua_source import feedback_module, fragment, playback_host
 
 ROOT = Path(__file__).resolve().parents[1]
 CAPTURE = ROOT / 'config/scripts/capture-controls.lua'
@@ -23,44 +23,36 @@ class VideoRestore(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.lua = load_lua51()
-        cls.source = fragment(PLAYBACK.read_text(encoding='utf-8'),
-                              'mp.add_key_binding(nil, "audio-only", function()',
-                              'mp.register_script_message("seek",')
 
     def test_restore_tracks_follow_explicit_selection_and_current_visible_video(self):
-        prelude = '''
-local saved_video, saved_video_revision, callback
-local props={vid=1,revision=0,tracks={{type='video',id=1},{type='video',id=2}}}
-local commands={}
-local mp={
- add_key_binding=function(_,name,fn) assert(name=='audio-only');callback=fn end,
- get_property_native=function(name,default)
-  if name=='vid' then return props.vid end
-  if name=='user-data/mpvnet/video-selection-revision' then return props.revision end
-  if name=='current-tracks/video' then return props.vid~='no' and props.vid~=false and {id=props.vid} or nil end
-  if name=='track-list' then return props.tracks end
-  return default
- end,
- commandv=function(prefix,verb,key,value)
-  assert(prefix=='no-osd' and verb=='set' and key=='vid')
-  commands[#commands+1]=value;props.vid=value
- end,
-}
-'''
-        cases = '''
+        self.lua.execute('local h = ' + playback_host() + """
+local props,commands=h.props,h.commands
+local revision='user-data/mpvnet/video-selection-revision'
+props.vid=1
+props[revision]=0
+props['track-list']={{type='video',id=1},{type='video',id=2}}
+local function callback()
+    props['current-tracks/video']=props.vid~='no' and props.vid~=false and {id=props.vid} or nil
+    local send=h.mp.commandv
+    h.mp.commandv=function(prefix, verb, key, ...)
+        assert(prefix=='no-osd' and verb=='set' and key=='vid')
+        return send(prefix, verb, key, ...)
+    end
+    h.bindings['audio-only']()
+    h.mp.commandv=send
+end
 callback();assert(props.vid=='no');callback();assert(props.vid==1)
 callback();assert(props.vid=='no')
-props.vid=2;props.revision=1 -- explicit picker selection invalidates old restore
+props.vid=2;props[revision]=1 -- explicit picker selection invalidates old restore
 callback();assert(props.vid=='no');callback();assert(props.vid==2)
 callback();assert(props.vid=='no')
-props.revision=2 -- explicit picker closes video, not audio-only's saved request
+props[revision]=2 -- explicit picker closes video, not audio-only's saved request
 callback();assert(props.vid=='auto')
 props.vid=1;callback();props.vid=2 -- external native selection also takes priority
 callback();assert(props.vid=='no');callback();assert(props.vid==2)
-props.vid='no';saved_video=nil;props.tracks={};local count=#commands
+h.start(8,'audio.wav');props.vid='no';props['track-list']={};local count=#commands
 callback();assert(#commands==count)
-'''
-        self.lua.execute(prelude + self.source + cases, 'playback/video-restore')
+""", 'playback/video-restore')
 
 
 class FailureFeedback(unittest.TestCase):
@@ -68,13 +60,11 @@ class FailureFeedback(unittest.TestCase):
     def setUpClass(cls):
         cls.lua = load_lua51()
         capture = CAPTURE.read_text(encoding='utf-8')
-        playback = PLAYBACK.read_text(encoding='utf-8')
         cls.capture_source = (
             fragment(capture, 'local function feedback(', 'local function clock(')
             + fragment(capture, 'local function run(', '-- Directory opening owns')
             + fragment(capture, 'local function open_folder()', 'local function screenshot()')
         )
-        cls.clipboard_source = fragment(playback, 'mp.add_key_binding(nil, "clipboard-url"', 'mp.add_key_binding(nil, "save-mark"')
         cls.prelude = r'''
 local busy, shutting_down = false, false
 local pending_png, pending_job, pending_payload
@@ -165,11 +155,12 @@ eq(busy,true); eq(pending_job,'existing-job')
 ''')
 
     def test_explicit_clipboard_url_delegates_to_playlist_input(self):
-        self.lua.execute(self.prelude + self.clipboard_source + '''
-bindings['clipboard-url']()
-eq(#commands,1);eq(commands[1][1],'script-message-to')
-eq(commands[1][2],'playlist_controls');eq(commands[1][3],'open-clipboard-url')
-''')
+        self.lua.execute('local h = ' + playback_host() + """
+h.bindings['clipboard-url']()
+local cmd=h.commands[1]
+assert(#h.commands==1 and cmd[1]=='script-message-to')
+assert(cmd[2]=='playlist_controls' and cmd[3]=='open-clipboard-url')
+""", 'playback/clipboard')
 
     def test_complete_lua_syntax(self):
         self.lua.check_syntax(CAPTURE)

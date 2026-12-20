@@ -15,7 +15,6 @@ mp.add_forced_key_binding("_", "menu-placeholder", function() end)
 local held, hold_timer
 local seek_pending = false
 local frame_pending = false
-local reload_pending = false
 local saved_video
 local saved_video_revision
 local mark
@@ -23,66 +22,15 @@ local reload_marks
 local window_scale_timer
 local path_requests = {}
 local path_sequence = 0
--- One in-memory association only; never retain request headers or infer a page from CID/CDN.
-local origin_path, origin_page, origin_active, origin_cid
-local initial_media, inherited_cid = true, nil
-local playback_entry_id, failure_source
-local youtube_live_hint
-local expanded_short_page
-
-local function capture_media_origin(loaded)
-    origin_active = false
-    local path = mp.get_property('path')
-    local source = web_source.parse(path)
-    if not source then return end
-    if source.kind == 'youtube' or source.kind == 'live' then return source.kind, source.id end
-    if source.kind == 'bilibili' or (source.kind == 'short' and expanded_short_page) then return 'page' end
-    if source.kind ~= 'cdn' then return 'url' end
-
-    local function referrer(address)
-        local page = web_source.parse(address)
-        if page and page.kind == 'bilibili' then return page.page, page.id end
-    end
-    local option = 'referrer'
-    local page, id = referrer(mp.get_property('file-local-options/referrer'))
-    if not page then
-        option = 'http-header-fields'
-        local headers = mp.get_property_native('file-local-options/http-header-fields', {})
-        for _, header in ipairs(type(headers) == 'table' and headers or {}) do
-            if type(header) == 'string' and (header:match('^%s*([^:]+):') or ''):lower() == 'referer' then
-                page, id = referrer(header:match('^[^:]+:%s*(.-)%s*$'))
-                if page then break end
-            end
-        end
-    end
-    if not page then return 'url' end
-    local cid = mp.get_opt('cid')
-    local local_cid = cid ~= nil and cid ~= inherited_cid
-        and mp.get_property_bool('option-info/script-opts/set-locally', false)
-    -- A second episode can legitimately carry the same season Referer when
-    -- both it and a new CID were supplied for that file.
-    local explicit_season = id:sub(1, 2) == 'ss' and local_cid
-        and mp.get_property_bool('option-info/' .. option .. '/set-locally', false)
-    if not origin_page or page ~= origin_page or path == origin_path or explicit_season then
-        local same = path == origin_path and page == origin_page and cid == origin_cid
-        origin_cid = (initial_media or local_cid or same) and cid or nil
-        origin_path, origin_page, origin_active = path, page, loaded
-        return 'page'
-    end
-    return 'url'
-end
+local playback_entry_id, failure_source, youtube_live_hint
+local youtube_catalog = dofile(mp.command_native({'expand-path', '~~/script-modules/youtube-catalog.lua'}))
+local network = dofile(mp.command_native({'expand-path', '~~/script-modules/network-open.lua'})).bind(
+    mp, utils, {web=web_source, youtube=youtube_catalog, extraction=ytdl_result, paths=paths})
 
 local function media_address()
     local path = mp.get_property("path")
     if not path or path == "" then return nil, "PATH" end
-    if path:find("://", 1, true) then
-        local source = web_source.parse(path)
-        if not source then return nil, 'URL' end
-        if source.kind == 'cdn' then
-            return origin_active and origin_path == path and origin_page or nil, 'URL'
-        end
-        return source.kind == 'bilibili' and source.page or path, 'URL'
-    end
+    if path:find("://", 1, true) then return network.address(path), "URL" end
     local file = utils.file_info(path)
     if not file or not file.is_file then return nil, "PATH" end
     local normalized = mp.command_native({"normalize-path", path})
@@ -287,14 +235,8 @@ end)
 
 local web_resume = dofile(mp.command_native({'expand-path', '~~/script-modules/web-resume.lua'}))
 local bili_catalog = dofile(mp.command_native({'expand-path', '~~/script-modules/bilibili-catalog.lua'}))
-local youtube_catalog = dofile(mp.command_native({'expand-path', '~~/script-modules/youtube-catalog.lua'}))
-local publish_web_resume = web_resume.bind(mp, utils, feedback_client, function()
-    local source = web_source.parse(mp.get_property('path'))
-    if not source then return end
-    local address
-    if source.kind == 'short' then address = expanded_short_page else address = media_address() end
-    return web_source.resume_target(address, source.kind == 'cdn', origin_active and origin_cid)
-end, open_address, web_source, bili_catalog)
+local publish_web_resume = web_resume.bind(mp, utils, feedback_client,
+    network.web_target, open_address, web_source, bili_catalog)
 mp.add_key_binding(nil, "clipboard-url", function()
     mp.commandv("script-message-to", "playlist_controls", "open-clipboard-url")
 end)
@@ -343,34 +285,37 @@ end)
 local function show_resume_position(position)
     feedback_client.show('播放停在 ' .. time_text(position, position >= 3600) .. '\n重新加载当前媒体可从这里继续', 'error')
 end
-local function network_resume_source()
-    if failure_source == 'url' then return true end
-    if failure_source ~= 'page' then return end
-    -- A browser-supplied CDN stream can have a page Referer, but reloading
-    -- that queue entry would reopen the CDN URL instead of extracting the page.
-    local source = web_source.parse(expanded_short_page or mp.get_property('path'))
-    if not source or not source.submission then return end
-    return ytdl_result.bilibili_part(ytdl_result.read(mp, utils), source.id, source.part or '1')
-end
 local network_resume = dofile(mp.command_native({'expand-path', '~~/script-modules/network-resume.lua'})).new(
-    mp, network_resume_source, show_resume_position, function()
+    mp, function() return network.resume_source(failure_source) end, show_resume_position, function()
         feedback_client.show('未能确认原分 P，沿用网页起点', 'notice')
     end, live_room.can_rejoin)
 
+local function current_entry(id)
+    local pos = mp.get_property_number("playlist-playing-pos", -1)
+    return id ~= nil and pos >= 0 and pos == mp.get_property_number("playlist-pos")
+        and mp.get_property_native("playlist/" .. pos .. "/id") == id
+end
+
 mp.add_key_binding(nil, "reload", function()
-    local path = mp.get_property("path")
+    -- "current" may already designate the next item while the old one is unloading.
+    local idle = mp.get_property_bool("idle-active")
+    if not idle and not current_entry(playback_entry_id) then return end
+    local path = not idle and mp.get_property("path")
     local index = network_resume.prepare_reload()
     if index == false or (not path and not index) then return end
     release_hold()
-    reload_pending = true
-    -- Preserve only this explicit Reload of the same input; no media history/cache.
-    reload_marks = path and {path = path, mark = mark, a = mp.get_property_number("ab-loop-a"),
-        b = mp.get_property_number("ab-loop-b"), count = mp.get_property("ab-loop-count", "inf")}
+    -- A repeated URL or local filename may refer to a different queue entry.
+    reload_marks = path and playback_entry_id and {
+        id = playback_entry_id, path = path, phase = "queued", mark = mark,
+        a = mp.get_property_number("ab-loop-a"), b = mp.get_property_number("ab-loop-b"),
+        count = mp.get_property("ab-loop-count", "inf")
+    }
     -- Reuse the playlist entry, including its external audio and per-entry options.
     if mp.commandv("no-osd", "playlist-play-index", index or "current") then
+        -- Apply the play intent once. A later user pause must win, even during loading.
         mp.set_property_bool("pause", false)
     else
-        reload_pending, reload_marks = false, nil
+        reload_marks = nil
         network_resume.reload_rejected()
     end
 end)
@@ -418,15 +363,15 @@ mp.register_event("playback-restart", function()
     if seek_pending then seek_pending = false; seek_timer:kill(); show_time() end
 end)
 mp.register_event("seek", function() frame_pending = false end)
-mp.add_hook('on_before_start_file', 50, function()
-    -- Per-file options have not been applied yet. A process-wide CID belongs
-    -- to the launching input, not to every later item in the same instance.
-    inherited_cid = mp.get_opt('cid')
-end)
 mp.register_event("start-file", function(event)
     playback_entry_id, failure_source, youtube_live_hint = event.playlist_entry_id, nil, nil
-    expanded_short_page = nil
-    origin_active = false
+    if reload_marks then
+        if reload_marks.id ~= playback_entry_id then
+            reload_marks = nil
+        else
+            reload_marks.phase = reload_marks.phase == "queued" and "loading" or "confirm"
+        end
+    end
     frame_pending = false
     release_hold()
     saved_video = nil
@@ -437,123 +382,18 @@ mp.register_event("start-file", function(event)
     seek_timer:kill()
 end)
 
-local function apply_share_start(start_time)
-    if not start_time or mp.get_property('file-local-options/start', 'none') ~= 'none'
-        or mp.get_property_native('option-info/start/set-from-commandline')
-        or mp.get_property_native('option-info/start/set-locally') then return end
-    mp.set_property('file-local-options/start', start_time)
-end
-
--- Resolve at open time so a queued item uses the current Windows proxy.
--- An explicitly configured route (including yt-dlp's empty direct proxy) wins.
-local function use_youtube_system_proxy(hook, input)
-    local raw_key = 'file-local-options/ytdl-raw-options'
-    local http_key = 'file-local-options/http-proxy'
-    local function available_options()
-        local raw = mp.get_property_native(raw_key, {})
-        if type(raw) == 'table' and raw.proxy == nil and mp.get_property(http_key, '') == ''
-            and not mp.get_property_native('option-info/http-proxy/set-from-commandline')
-            and not mp.get_property_native('option-info/http-proxy/set-locally') then return raw end
-    end
-    if not available_options() then return end
-    local helper = mp.command_native({'expand-path', '~~/helpers/system-http-proxy.ps1'})
-    hook:defer()
-    local timer
-    local handle = mp.command_native_async({name='subprocess', playback_only=true,
-        capture_stdout=true, capture_stderr=true, capture_size=2048,
-        args={paths.powershell(), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-            '-File', helper, input}}, function(ok, result)
-        timer:kill()
-        if ok and result and result.status == 0 and mp.get_property('stream-open-filename') == input then
-            local proxy = (result.stdout or ''):match('^(http://[^%s/@?#]+)[\r\n]*$')
-            local raw = proxy and available_options()
-            if raw then
-                raw.proxy = proxy
-                if mp.set_property_native(raw_key, raw) and not mp.set_property(http_key, proxy) then
-                    raw.proxy = nil
-                    mp.set_property_native(raw_key, raw)
-                end
-            end
-        end
-        hook:cont()
-    end)
-    timer = mp.add_timeout(4, function() mp.abort_async_command(handle) end)
-end
-
--- Apply the shared position before mpv's ytdl_hook (priority 10).
--- The queue keeps the supplied link. Only this playback attempt changes source.
-mp.add_hook('on_load', 5, function(hook)
-    local input = mp.get_property('stream-open-filename', '')
-    if not mp.get_property_native('options/ytdl') then return end
-    local source = web_source.parse(input)
-    if not source then return end
-    if source.kind == 'youtube' then
-        local deno = paths.deno_option()
-        if deno then
-            local key = 'file-local-options/ytdl-raw-options'
-            local raw = mp.get_property_native(key, {})
-            if type(raw) == 'table' and raw['js-runtimes'] == nil and raw['no-js-runtimes'] == nil then
-                raw['js-runtimes'] = deno
-                mp.set_property_native(key, raw)
-            end
-        end
-        use_youtube_system_proxy(hook, input)
-        return
-    end
-    if source.kind ~= 'short' then
-        if source.stream_url then mp.set_property('stream-open-filename', source.stream_url) end
-        apply_share_start(source.start)
-        return
-    end
-    local code = source.code
-    local windows = os.getenv('SystemRoot') or os.getenv('WINDIR')
-    if not code or not windows then return end
-    hook:defer()
-    mp.command_native_async({name='subprocess', playback_only=true, capture_stdout=true,
-        args={utils.join_path(windows, 'System32/curl.exe'), '--disable', '--silent', '--head',
-            '--output', 'NUL', '--max-time', '4', '--write-out', '%{redirect_url}', 'https://b23.tv/' .. code}},
-        function(ok, result)
-            if ok and result and result.status == 0 and mp.get_property('stream-open-filename') == input then
-                local target = web_source.parse(result.stdout, input)
-                if target and target.kind == 'bilibili' and
-                    mp.set_property('stream-open-filename', web_source.url_at_time(target.page, target.start)) then
-                    expanded_short_page = target.page
-                    apply_share_start(target.start)
-                end
-            end
-            hook:cont()
-        end)
-end)
-mp.add_hook('on_load', 7, function()
-    local key = 'user-data/mpvnet/web-queue-source'
-    mp.set_property_native(key, false)
-    if not mp.get_property_native('options/ytdl') then return end
-    local standalone = mp.get_property_number('playlist-count') == 1 and not mp.get_property('playlist/0/playlist-path')
-    local input = mp.get_property('path')
-    local source = web_source.parse(expanded_short_page or input)
-    if not source then return end
-    if source.kind == 'youtube' and source.page then
-        local list, index, single = youtube_catalog.watch_list(source.id, source.rest)
-        if not list or mp.get_property('stream-open-filename') ~= input then return end
-        if not mp.set_property('stream-open-filename', single) then return end
-        local raw = mp.get_property_native('file-local-options/ytdl-raw-options', {})
-        if standalone and raw['no-playlist'] == nil then
-            mp.set_property_native(key, {provider='youtube', id=mp.get_property_native('playlist/0/id'),
-                content_id=source.id, playlist_id=list, index=index})
-        end
-        return
-    end
-    if not standalone or source.kind ~= 'bilibili' or source.id:sub(1, 2) == 'ss' then return end
-    local id = mp.get_property_native('playlist/0/id')
-    if id then
-        local part = source.submission and (tonumber(source.part) or 1) or nil
-        mp.set_property_native(key, {provider='bilibili', id=id, content_id=source.id, part=part})
-    end
-end)
-
 -- File-local source metadata is available here even if opening the stream fails.
 mp.add_hook('on_load', 50, function()
-    local source, room_id = capture_media_origin(false)
+    -- on_load 9 has now identified a same-entry automatic format reopen.
+    -- Neither a second stop nor a matching filename alone proves continuity.
+    if reload_marks and reload_marks.phase == 'confirm' then
+        if mp.get_property_native('user-data/mpvnet/online-reopen') == reload_marks.id then
+            reload_marks.phase = 'loading'
+        else
+            reload_marks = nil
+        end
+    end
+    local source, room_id = network.capture(false)
     failure_source = source
     live_room.open(source == 'live' and room_id or nil)
 end)
@@ -583,11 +423,12 @@ mp.add_hook('on_unload', 60, function()
     if source and source.kind == 'youtube' then youtube_live_hint = youtube_live_error(source.id) end
 end)
 mp.register_event("end-file", function(event)
-    initial_media = false
-    origin_active = false
     frame_pending = false
     release_hold()
-    if event.reason ~= "stop" then reload_pending = false; reload_marks = nil end
+    if reload_marks and (reload_marks.id ~= event.playlist_entry_id or
+        (event.reason ~= "stop" and not (event.reason == "error" and reload_marks.phase == "loading"))) then
+        reload_marks = nil
+    end
     local resume_position, live_target = network_resume.ended(event)
     local retry_hint = live_target and '直播暂时无法连接\n网络恢复后请选择“重新加载当前媒体”'
     local source = playback_entry_id and playback_entry_id == event.playlist_entry_id and failure_source
@@ -618,18 +459,22 @@ mp.register_event("end-file", function(event)
     playback_entry_id, failure_source, youtube_live_hint = nil, nil, nil
 end)
 mp.register_event("file-loaded", function()
-    local source, id = capture_media_origin(true)
+    local source, id = network.capture(true)
     failure_source = source
     if live_room.loaded(source == 'youtube' and id, youtube_catalog) then failure_source = 'live' end
     publish_web_resume(failure_source == 'page' or failure_source == 'youtube')
-    if reload_marks and mp.get_property("path") == reload_marks.path then
-        mark = reload_marks.mark
-        mp.commandv("no-osd", "set", "ab-loop-count", reload_marks.count)
-        mp.commandv("no-osd", "set", "ab-loop-a", reload_marks.a or "no")
-        mp.commandv("no-osd", "set", "ab-loop-b", reload_marks.b or "no")
+    if reload_marks and reload_marks.phase == "loading" then
+        local saved = reload_marks
+        reload_marks = nil
+        if not current_entry(saved.id) or mp.get_property("path") ~= saved.path then return end
+        mark = saved.mark
+        mp.commandv("no-osd", "set", "ab-loop-count", saved.count)
+        mp.commandv("no-osd", "set", "ab-loop-a", saved.a or "no")
+        mp.commandv("no-osd", "set", "ab-loop-b", saved.b or "no")
     end
-    reload_marks = nil
-    if reload_pending then reload_pending = false; mp.set_property_bool("pause", false) end
+end)
+mp.observe_property("idle-active", "bool", function(_, idle)
+    if idle then reload_marks = nil end
 end)
 mp.observe_property("focused", "bool", function(_, focused)
     if focused == false then release_hold() end
@@ -639,7 +484,7 @@ mp.register_event("shutdown", function()
     if window_scale_timer then window_scale_timer:kill(); window_scale_timer = nil end
     for path, request in pairs(path_requests) do mp.abort_async_command(request); os.remove(path) end
 end)
-capture_media_origin(true)
+network.capture(true)
 
 -- Report sustained underruns after a network stream with a known duration starts.
 local buffering_key = 'user-data/mpvnet/feedback/buffering'

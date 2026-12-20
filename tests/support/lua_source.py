@@ -8,6 +8,14 @@ def fragment(source, start, end):
     return source[first:source.index(end, first)]
 
 
+def playback_host():
+    """Return a fresh mpv double with the complete playback controller loaded."""
+    root = Path(__file__).resolve().parents[2]
+    fixture = json.dumps((root / 'tests/lua/playback_host.lua').as_posix(), ensure_ascii=False)
+    config = json.dumps((root / 'config').as_posix(), ensure_ascii=False)
+    return f'assert(loadfile({fixture}))({config})'
+
+
 def feedback_module():
     """Return a Lua expression executing the complete production feedback module."""
     path = Path(__file__).resolve().parents[2] / 'config/script-modules/feedback.lua'

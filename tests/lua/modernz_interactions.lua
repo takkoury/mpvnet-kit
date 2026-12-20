@@ -54,7 +54,7 @@ mp.command = function(command)
     elseif command == "script-binding playlist_controls/next" then step(1)
     else
         local amount = command:match("^script%-message%-to playback_feedback add%-speed (.+)$")
-        if amount then add_speed(amount) end
+        if amount then playback.actions['add-speed'](amount) end
     end
 end
 local function layout(element, x, y, width, height, layer)

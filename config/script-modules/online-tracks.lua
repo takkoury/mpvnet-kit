@@ -348,7 +348,12 @@ function M.new(mp, utils)
     mp.add_hook('on_load', 9, function()
         catalog = nil
         enter_playlist_item()
-        if not same() then pending = nil; return end
+        -- A preference can reopen the current entry (and fall back once)
+        -- before file-loaded. Manual track switches never continue a Reload.
+        local matched = same()
+        mp.set_property_native('user-data/mpvnet/online-reopen',
+            matched and not pending.kind and pending.id or false)
+        if not matched then pending = nil; return end
         pending.loading = true
         if pending.kind or not pending.restoring then
             local pair = pending.restoring and pending.previous or pending.target

@@ -4,51 +4,216 @@ from pathlib import Path
 import unittest
 
 from lua_runtime import load_lua51
-from support.lua_source import feedback_module, fragment
+from support.lua_source import playback_host
 
 ROOT = Path(__file__).resolve().parents[1]
-PLAYBACK = ROOT / 'config/scripts/playback-feedback.lua'
 
 
 class NetworkPlayback(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.lua = load_lua51()
-        playback = PLAYBACK.read_text(encoding='utf-8')
-        module = json.dumps((ROOT / 'config/script-modules/ytdl-result.lua').as_posix())
+        cls.config = json.dumps((ROOT / 'config').as_posix(), ensure_ascii=False)
+        cls.opening = (ROOT / 'tests/lua/network_open.lua').read_text(encoding='utf-8')
+        module = json.dumps((ROOT / 'config/script-modules/ytdl-result.lua').as_posix(), ensure_ascii=False)
         cls.ytdl = 'local ytdl_result = dofile(' + module + ')\n'
-        cls.source = "local network_resume = {ended=function() end}\n" + fragment(playback,
-                              'mp.register_event("end-file", function(event)',
-                              'mp.register_event("file-loaded", function()')
-        web_source = json.dumps((ROOT / 'config/script-modules/web-source.lua').as_posix())
-        cls.origin = 'local web_source = dofile(' + web_source + ')\n' + fragment(playback, 'local origin_path, origin_page, origin_active',
-                              'local function media_address()')
-        cls.start = "local live_room = {open=function(id) assert(id == nil) end}\n" + fragment(playback, "mp.add_hook('on_before_start_file', 50, function()",
-                             'mp.register_event("end-file", function(event)')
+
+    def run_controller(self, case):
+        self.lua.execute('local h = ' + playback_host() + '\n' + case, 'playback/controller')
+
+    def test_explicit_reload_only_restores_marks_to_its_own_entry(self):
+        self.run_controller('''
+local p, key = h.props, h.bindings
+local function mark()
+    p['time-pos'] = 7
+    key['save-mark']()
+    p['ab-loop-a'], p['ab-loop-b'], p['ab-loop-count'] = 0, 19, '2'
+end
+local function unmarked()
+    assert(p['ab-loop-a']=='no' and p['ab-loop-b']=='no', 'A/B leaked across entries')
+    key['jump-mark']()
+    assert(h.messages[#h.messages]=='尚无播放标记')
+end
+h.start(17, 'same.mp4'); h.emit('file-loaded'); mark()
+p.pause=true; key.reload()
+assert(not p.pause)
+h.finish('stop'); h.start(17, 'same.mp4'); h.emit('file-loaded')
+assert(p['ab-loop-a']==0 and p['ab-loop-b']==19 and p['ab-loop-count']=='2')
+key['jump-mark']()
+local cmd=h.commands[#h.commands]
+assert(cmd[1]=='seek' and cmd[2]==7 and cmd[3]=='absolute+exact')
+-- Ordinary repeat of the same queue slot does not inherit a consumed request.
+h.finish('stop'); h.start(17, 'same.mp4'); h.emit('file-loaded'); unmarked()
+mark(); key.reload(); h.finish('stop')
+h.start(29, 'same.mp4'); p.pause=true; h.emit('file-loaded')
+unmarked(); assert(p.pause)
+''')
+
+    def test_interrupted_reload_does_not_unpause_another_load(self):
+        self.run_controller('''
+local p = h.props
+h.start(17, 'first.mp4'); h.emit('file-loaded')
+h.bindings.reload(); h.finish('stop')
+h.start(29, 'second.mp4'); p.pause=true; h.emit('file-loaded')
+assert(p.pause, 'another entry must keep its pause state')
+h.bindings.reload(); h.finish('stop')
+h.start(29, 'second.mp4'); h.change('pause', true); h.emit('file-loaded')
+assert(p.pause, 'the latest user pause wins')
+''')
+
+    def test_reload_intent_expires_before_a_later_open(self):
+        for interruption in ("h.change('idle-active',true)", "h.start(17,'a'); h.finish('stop')",
+                             "h.start(17,'a'); h.finish('error')", "h.start(22,'b'); h.finish('stop')"):
+            with self.subTest(interruption=interruption):
+                self.run_controller('''
+local p=h.props
+h.start(17,'a'); h.emit('file-loaded')
+p['ab-loop-a']=2
+h.bindings.reload(); h.finish('stop')
+''' + interruption + '''
+h.start(17,'a'); p.pause=true; h.emit('file-loaded')
+assert(p.pause and p['ab-loop-a']=='no')
+''')
+
+    def test_rejected_reload_keeps_pause_and_has_no_late_effect(self):
+        self.run_controller('''
+local p=h.props
+h.start(17,'a'); h.emit('file-loaded')
+p.reject=true; p.pause=true; p['ab-loop-a']=2
+h.bindings.reload()
+assert(p.pause and p['ab-loop-a']==2)
+h.finish('stop'); h.start(17,'a'); h.emit('file-loaded')
+assert(p.pause and p['ab-loop-a']=='no')
+''')
+
+    def test_reload_does_not_replace_an_in_progress_queue_change(self):
+        for change in ("p['playlist-pos']=1", "p['playlist/0/id']=29",
+                       "p['playlist-playing-pos']=-1"):
+            with self.subTest(change=change):
+                self.run_controller('''
+local p = h.props
+h.start(17, 'a'); h.emit('file-loaded')
+p['playlist-count'], p['playlist/1/id'], p['playlist/1/filename'] = 2, 29, 'b'
+p.pause=true
+''' + change + '''
+local count = #h.commands
+h.bindings.reload()
+assert(p.pause and #h.commands == count)
+''')
+
+    def test_idle_retry_can_still_open_a_surviving_entry(self):
+        self.run_controller('''
+local p = h.props
+local url='https://media.test/clip.mp4'
+h.start(17,url); h.emit('file-loaded')
+p['demuxer-via-network'],p.seekable,p['rebase-start-time']=true,true,true
+p['end'],p.length,p.frames,p['play-direction']='none','none','all','forward'
+p['time-pos'],p.duration=12,90
+h.finish('error')
+p.path=nil; p.pause=true; p.playlist={{id=17}}
+p['playlist-playing-pos'],p['playlist-pos']=-1,-1
+h.change('idle-active',true)
+h.bindings.reload()
+local cmd = h.commands[#h.commands]
+assert(cmd[1]=='playlist-play-index' and cmd[2]==0 and not p.pause)
+h.start(17,url); h.hooks.on_preloaded[80]()
+assert(tonumber(p['file-local-options/start'])==12)
+''')
+
+    def test_reload_rechecks_the_playing_entry_when_loading_completes(self):
+        for changed in ("p.path='new'", "p['playlist/0/id']=35", "p['playlist-pos']=1",
+                        "p['playlist-playing-pos']=-1"):
+            with self.subTest(changed=changed):
+                self.run_controller('''
+local p=h.props
+h.start(17,'a'); h.emit('file-loaded')
+p['ab-loop-a']=2
+h.bindings.reload(); h.finish('stop'); h.start(17,'a')
+''' + changed + '''
+h.emit('file-loaded')
+assert(p['ab-loop-a']=='no')
+''')
+
+    def test_cancelled_network_reload_cannot_resume_after_idle(self):
+        self.run_controller('''
+local p=h.props
+local url='https://media.test/video.mp4'
+h.start(17,url); h.emit('file-loaded')
+p['demuxer-via-network'],p.seekable,p['rebase-start-time']=true,true,true
+p['end'],p.length,p.frames,p['play-direction']='none','none','all','forward'
+p['time-pos'],p.duration,p['eof-reached']=12,90,true
+h.bindings.reload(); h.finish('stop')
+-- Stop may reach idle before start-file for the requested replacement.
+h.change('idle-active',true)
+h.start(17,url); h.hooks.on_preloaded[80]()
+assert(not p['file-local-options/start'])
+''')
+
+    def test_controller_keeps_the_public_url_while_opening_one_playlist_video(self):
+        self.run_controller('''
+local p = h.props
+local original='https://www.youtube.com/watch?v=YE7VzlLtp-4&list=PLabc&index=4&t=12'
+p['options/ytdl']=true
+p['file-local-options/ytdl-raw-options']={proxy=''}
+h.start(17,original)
+local source=p['user-data/mpvnet/web-queue-source']
+assert(source.id==17 and source.content_id=='YE7VzlLtp-4' and source.index==4)
+assert(p.path==original and p['playlist/0/filename']==original)
+assert(p['stream-open-filename']=='https://www.youtube.com/watch?v=YE7VzlLtp-4&t=12')
+h.emit('file-loaded')
+assert(p['user-data/mpvnet/web-resume-available'])
+h.finish('stop')
+h.start(18, 'local.mp4'); h.emit('file-loaded')
+assert(not p['user-data/mpvnet/web-queue-source'] and not p['user-data/mpvnet/web-resume-available'])
+''')
+
+    def test_controller_checks_the_extracted_part_before_overriding_a_share_time(self):
+        for part in (3, 4):
+            with self.subTest(extracted_part=part):
+                self.run_controller('''
+local p = h.props
+local bv='BV14J4114768'
+local page='https://www.bilibili.com/video/'..bv..'/?p=3&t=8'
+local data={extractor_key='BiliBili',id=bv..'_p3'}
+package.loaded['mp.utils'].parse_json=function() return data end
+p['user-data/mpv/ytdl/json-subprocess-result/stdout']='fixture'
+p['options/ytdl'],p.seekable,p['demuxer-via-network'],p['rebase-start-time']=true,true,true,true
+p['end'],p.length,p.frames,p['play-direction']='none','none','all','forward'
+h.start(17,page); h.emit('file-loaded')
+assert(p['file-local-options/start']=='8' and p['user-data/mpvnet/web-queue-source'].part==3)
+p['time-pos'],p.duration,p['eof-reached']=35,90,true
+h.bindings.reload(); h.finish('stop')
+p['file-local-options/start'],p['eof-reached']=nil,false
+data.id=bv..'_p'..''' + str(part) + '''
+h.start(17,page); h.hooks.on_preloaded[80]()
+local expected=data.id==bv..'_p3' and 35 or 8
+assert(tonumber(p['file-local-options/start'])==expected)
+if expected==8 then assert(h.messages[#h.messages]=='未能确认原分 P，沿用网页起点') end
+''')
 
     def check_event(self, event, expected):
-        prelude = '''
-local callback, messages = nil, {}
-local origin_active, frame_pending, reload_pending = true, true, true
-local reload_marks = {mark=5}
-local releases = 0
-local function release_hold() releases = releases + 1 end
-local mp = {
- get_property_native=function() return false end,
- register_event=function(name,fn) assert(name=='end-file');callback=fn end,
- osd_message=function(text,duration) assert(duration==4);messages[#messages+1]=text end,
-}
-'''
-        body = '\ncallback(%s)\n' % event
-        body += 'assert(not origin_active and not frame_pending and releases==1)\n'
-        body += ('assert(#messages==0)\n' if expected is None else
-                 'assert(#messages==1 and messages[1]==%s)\n' % json.dumps(expected, ensure_ascii=False))
-        if "reason='stop'" in event:
-            body += 'assert(reload_pending and reload_marks.mark==5)\n'
-        else:
-            body += 'assert(not reload_pending and reload_marks==nil)\n'
-        client = 'local feedback_client = ' + feedback_module() + '.new(mp)\n'
-        self.lua.execute(prelude + client + self.source + body, 'playback/end-feedback')
+        expected_message = 'nil' if expected is None else json.dumps(expected, ensure_ascii=False)
+        self.run_controller(f'''
+local p, key = h.props, h.bindings
+h.start(1, 'local.mp4')
+p.speed, p.pause, p['current-tracks/video'] = 1.25, false, true
+key.space({{event='down'}})
+h.timers[#h.timers].fire()
+assert(p.speed==2)
+key['frame-forward']({{event='down'}})
+local count = #h.messages
+h.emit('end-file', {event})
+assert(p.speed==1.25 and not p.pause)
+local sent = #h.commands
+key['frame-forward']({{event='repeat'}})
+assert(#h.commands==sent+1 and h.commands[#h.commands][1]=='frame-step')
+local expected = {expected_message}
+if expected then
+    assert(#h.messages==count+1 and h.messages[#h.messages]==expected and h.duration()==4)
+else
+    assert(#h.messages==count)
+end
+''')
 
     def test_error_feedback_is_actionable_without_echoing_backend_data(self):
         self.check_event("{reason='error',error='unrecognized file format'}",
@@ -64,30 +229,24 @@ local mp = {
                 self.check_event("{reason='%s'}" % reason, None)
 
     def test_browser_guide_needs_a_complete_site_selection(self):
-        playback = PLAYBACK.read_text(encoding='utf-8')
-        binding = playback[playback.index("mp.add_key_binding(nil, 'browser-guide'"):]
-        self.lua.execute('''
-local open, launched, errors, pointer = nil, {}, 0, nil
+        self.run_controller('''
+local open, launched, pointer = h.bindings['browser-guide'], {}, nil
 local root, rev = '~~/kit-tools/browser', string.rep('a', 64)
 local files = {}
 local function pair(directory)
     files[directory..'/guide.html'] = {is_file=true}
     files[directory..'/external-player.user.js'] = {is_file=true}
 end
-local mp = {
-    add_key_binding=function(_, name, fn) assert(name=='browser-guide');open=fn end,
-    command_native=function(args) assert(args[1]=='expand-path');return args[2] end,
-    commandv=function(_, target, action, path)
-        assert(target=='mpvnet' and action=='shell-execute');launched[#launched+1]=path
-    end
-}
-local feedback_client = {show=function(_, kind) assert(kind=='error');errors=errors+1 end}
-local utils = {join_path=function(a,b) return a..'/'..b end, file_info=function(p) return files[p] end}
-local io = {open=function(path)
+h.mp.command_native=function(args) assert(args[1]=='expand-path');return args[2] end
+h.mp.commandv=function(_, target, action, path)
+    assert(target=='mpvnet' and action=='shell-execute')
+    launched[#launched+1]=path
+end
+package.loaded['mp.utils'].file_info=function(p) return files[p] end
+io.open=function(path)
     assert(path==root..'/selected.txt')
     if pointer then return {read=function() return pointer end,close=function() end} end
-end}
-''' + binding + '''
+end
 pair('~~/browser')
 open();assert(launched[1]=='~~/browser/guide.html')
 files[root]={is_dir=true}
@@ -95,40 +254,39 @@ open();pointer='invalid';open()
 pointer=rev;pair(root..'/'..rev)
 open();assert(launched[2]==root..'/'..rev..'/guide.html')
 files[root..'/'..rev..'/external-player.user.js']=nil
-open();assert(errors==3 and #launched==2)
-''', 'playback/browser-guide')
+open();assert(#h.messages==3 and h.duration()==4 and #launched==2)
+''')
 
     def test_web_resume_requires_matching_extracted_bilibili_part(self):
-        playback = PLAYBACK.read_text(encoding='utf-8')
-        identify = fragment(playback, 'local function network_resume_source()', 'local network_resume = dofile')
-        module = json.dumps((ROOT / 'config/script-modules/ytdl-result.lua').as_posix())
-        self.lua.execute('local ytdl_result = dofile(' + module + ')\n' + '''
-local url, data
-local mp = {
-    get_property=function(k) assert(k=='path'); return url end,
-    get_property_native=function(k) assert(k=='user-data/mpv/ytdl/json-subprocess-result/stdout'); return 'input' end,
-}
-local utils = {parse_json=function() return data end}
-''' + self.origin + identify + '''
+        self.check_share_link('''
+local data
+utils.parse_json=function() return data end
+local function resume_source(url)
+    if url then props.path=url end
+    props['user-data/mpv/ytdl/json-subprocess-result/stdout']='input'
+    return origin.resume_source('page')
+end
 local bv = 'BV14J4114768'
 local page = 'https://www.bilibili.com/video/'..bv..'/'
-failure_source, url, data = 'page', page..'?p=3&t=8', {extractor_key='BiliBili', id=bv..'_p3'}
-assert(network_resume_source()==bv..'_p3')
-data.id=bv..'_p4'; assert(not network_resume_source())
-url=page; data.id=bv; assert(network_resume_source()==bv..'_p1')
-data._type='playlist'; data.entries={}; assert(not network_resume_source())
-data._type='video'; data.entries=nil; assert(network_resume_source()==bv..'_p1')
-data.is_live=true; assert(not network_resume_source()); data.is_live=false
-url='https://stream.bilivideo.com/media'; assert(not network_resume_source())
-url='https://www.bilibili.com/bangumi/play/ep1'; assert(not network_resume_source())
-url='https://b23.tv/sample'; expanded_short_page=page..'?p=3'; data.id=bv..'_p3'
-assert(network_resume_source()==bv..'_p3')
-expanded_short_page=nil;url='https://www.bilibili.com/video/av12345/?p=3'
-data._old_archive_ids={'bilibili 12345_part3'};assert(network_resume_source()==bv..'_p3')
-data._old_archive_ids={'bilibili 12345_part4'};assert(not network_resume_source())
-data.extractor_key='Generic'; assert(not network_resume_source())
-data=nil; assert(not network_resume_source())
-''', 'playback/bilibili-resume-source')
+local url=page..'?p=3&t=8'
+data= {extractor_key='BiliBili', id=bv..'_p3'}
+assert(resume_source(url)==bv..'_p3')
+data.id=bv..'_p4'; assert(not resume_source(url))
+url=page; data.id=bv; assert(resume_source(url)==bv..'_p1')
+data._type='playlist'; data.entries={}; assert(not resume_source(url))
+data._type='video'; data.entries=nil; assert(resume_source(url)==bv..'_p1')
+data.is_live=true; assert(not resume_source(url)); data.is_live=false
+url='https://stream.bilivideo.com/media'; assert(not resume_source(url))
+url='https://www.bilibili.com/bangumi/play/ep1'; assert(not resume_source(url))
+open(short,true);finish(page..'?p=3');data.id=bv..'_p3'
+assert(resume_source()==bv..'_p3')
+url='https://www.bilibili.com/video/av12345/?p=3'
+open(url,true)
+data._old_archive_ids={'bilibili 12345_part3'};assert(resume_source(url)==bv..'_p3')
+data._old_archive_ids={'bilibili 12345_part4'};assert(not resume_source(url))
+data.extractor_key='Generic'; assert(not resume_source(url))
+data=nil; assert(not resume_source(url))
+''')
 
     def test_network_resume_respects_play_ranges_and_queue_identity(self):
         module = (ROOT / 'config/script-modules/network-resume.lua').as_posix()
@@ -390,56 +548,7 @@ assert(visible=='直播已结束' and fallback==visible)
 ''', 'playback/youtube-end')
 
     def check_share_link(self, cases):
-        catalog = json.dumps((ROOT / 'config/script-modules/youtube-catalog.lua').as_posix())
-        fixture = '''
-local props, hooks = {}, {}
-local pending, deferred, continued
-local mp = {
-    get_property=function(name, default) return props[name] or default end,
-    get_property_number=function(name, default) return props[name] or default end,
-    get_property_native=function(name, default) if props[name] == nil then return default end; return props[name] end,
-    set_property=function(name, value) props[name]=value; return true end,
-    set_property_native=function(name, value) props[name]=value; return true end,
-    command_native=function(command) assert(command[1]=='expand-path'); return command[2] end,
-    register_event=function() end,
-    add_hook=function(name, priority, callback) hooks[priority]=callback end,
-    command_native_async=function(command, callback) pending={command=command, done=callback}; return 7 end,
-    add_timeout=function(_, fn) pending.timeout=fn; return {kill=function() pending.stopped=true end} end,
-    abort_async_command=function(handle) assert(handle==7); pending.aborted=true end,
-}
-local deno_option
-local paths = {powershell=function() return 'powershell.exe' end, deno_option=function() return deno_option end}
-local os = {getenv=function() return 'Windows' end}
-local utils = {join_path=function(a,b) return a..'/'..b end}
-'''
-        setup = '''
-local start = 'file-local-options/start'
-local stream = 'stream-open-filename'
-local short = 'https://b23.tv/Short12'
-local page = 'https://www.bilibili.com/video/BV1Qgyfz1ERa/'
-local episode = 'https://www.bilibili.com/bangumi/play/ep2687638'
-local season = 'https://www.bilibili.com/bangumi/play/ss129142'
-
-local function open(url, enabled, options)
-    props = options or {} -- mpv restores per-file options when a file ends.
-    props[stream], props['options/ytdl'] = url, enabled
-    pending, deferred, continued = nil, 0, 0
-    hooks[5]({
-        defer=function() deferred=deferred+1 end,
-        cont=function() continued=continued+1 end,
-    })
-    assert(deferred == (pending and 1 or 0) and continued == 0)
-end
-
-local function finish(redirect)
-    assert(pending.command.playback_only)
-    assert(pending.command.args[#pending.command.args] == short)
-    pending.done(redirect ~= nil, redirect and {status=0, stdout=redirect})
-    assert(continued == 1)
-end
-'''
-        self.lua.execute('local youtube_catalog = dofile(' + catalog + ')\n' + fixture
-                         + self.origin + self.start + setup + cases, 'playback/share-link')
+        self.lua.execute(f'local root = {self.config}\n' + self.opening + cases, 'playback/share-link')
 
     def test_catalog_hook_preserves_explicit_playlists_and_expands_standalone_pages(self):
         self.check_share_link('''
@@ -447,7 +556,7 @@ local key = 'user-data/mpvnet/web-queue-source'
 local function classify(url, list_path)
     open(url, true, {path=url, ['playlist-count']=1, ['playlist/0/id']=15,
         ['playlist/0/playlist-path']=list_path, ['file-local-options/ytdl-raw-options']={proxy=''}})
-    hooks[7]()
+    hooks.on_load[7]()
     return props[key]
 end
 local video = 'YE7VzlLtp-4'
@@ -542,6 +651,9 @@ for _,output in ipairs({'','https://example.test:443','http://user@proxy:80'}) d
 end
 open(url,true); pending.timeout(); assert(pending.aborted)
 pending.done(false,nil); assert(continued==1 and not props[http])
+open(url,true); pending.timeout()
+pending.done(true,{status=0,stdout='http://localhost:8080'})
+assert(continued==1 and not props[http] and not props[raw])
 open(url,true); props[stream]='http://lan/video.mp4'
 pending.done(true,{status=0,stdout='http://localhost:8080'})
 assert(continued==1 and not props[http] and not props[raw])
@@ -576,7 +688,7 @@ local redirect = 'https://www.bilibili.com/zh-Hans/video/BV1Qgyfz1ERa?p=1&t=11&s
 open(short..'?p=3&t=42', true)
 finish(redirect)
 assert(props[stream]==page..'?p=3&t=42' and props[start]=='42')
-assert(expanded_short_page==page..'?p=3')
+assert(origin.web_target()==page..'?p=3')
 
 open(short..'?p=3', true)
 finish(redirect)
@@ -587,7 +699,7 @@ assert(props[stream]==page..'?p=1&t=42' and props[start]=='42')
 
 open(short..'?t=90', true)
 finish(episode..'?t=11')
-assert(props[stream]==episode..'?t=90' and props[start]=='90' and expanded_short_page==episode)
+assert(props[stream]==episode..'?t=90' and props[start]=='90' and origin.web_target()==episode)
 open(short, true)
 finish(episode..'?t=6.5')
 assert(props[start]=='6.5')
@@ -614,28 +726,31 @@ finish(episode..'?t=11')
 assert(props[stream]=='next.mp4' and not props[start])
 ''')
 
+    def test_late_lookup_cannot_modify_the_next_load_of_the_same_url(self):
+        self.check_share_link('''
+local youtube='https://youtu.be/YE7VzlLtp-4'
+for _,url in ipairs({short, youtube}) do
+    open(url,true)
+    local old=pending
+    open(url,true)
+    old.done(true,{status=0, stdout=url==short and page..'?t=8' or 'http://example.test:3128'})
+    assert(props[stream]==url and not props[start] and not props['file-local-options/http-proxy'])
+    assert(not pending.stopped and continued==1)
+    events['end-file']()
+    pending.done(true,{status=0, stdout=url==short and page..'?t=9' or 'http://example.test:3129'})
+    assert(props[stream]==url and not props[start] and not props['file-local-options/http-proxy'])
+    assert(continued==2)
+end
+''')
+
     def test_cdn_cid_belongs_to_its_input_not_a_later_queue_entry(self):
-        prelude = '''
-local props, hooks, events = {}, {}, {}
-local mp = {
-    register_event=function(k,f) events[k]=f end,
-    add_hook=function(k,priority,f) hooks[k]=f end,
-    get_opt=function(k) return props[k] end,
-    get_property=function(k) return props[k] end,
-    get_property_native=function(k,default) return props[k] or default end,
-    get_property_bool=function(k,default) return props[k] or default end,
-    commandv=function() end,
-}
-local seek_timer={kill=function() end}
-local function release_hold() end
-'''
-        cases = '''
+        self.check_share_link('''
 local season='https://www.bilibili.com/bangumi/play/ss129142'
 local cdn='https://v.bilivideo.com/'
-local function start(i,file,referer,local_cid)
+local function associated(file,referer,local_cid)
     props={cid='111'}
-    hooks.on_before_start_file()
-    events['start-file']({playlist_entry_id=i})
+    hooks.on_before_start_file[50]()
+    events['start-file']()
     props.path=cdn..file
     props['file-local-options/referrer']=referer
     if local_cid then
@@ -643,47 +758,38 @@ local function start(i,file,referer,local_cid)
         props['option-info/script-opts/set-locally']=true
         props['option-info/referrer/set-locally']=true
     end
-    hooks.on_load();capture_media_origin(true)
+    origin.capture(false)
+    assert(not origin.address(props.path))
+    origin.capture(true)
+    local page,_,cid=origin.web_target()
+    events['end-file']()
+    assert(not origin.address(props.path))
+    return page,cid
 end
-local function stop(i) events['end-file']({reason='stop',playlist_entry_id=i}) end
-start(1,'a',season);assert(origin_active and origin_cid=='111');stop(1)
-start(2,'b',season);assert(not origin_active);stop(2)
-start(3,'c',season,'222');assert(origin_active and origin_cid=='222');stop(3)
-start(4,'d','https://www.bilibili.com/bangumi/play/ss55')
-assert(origin_active and origin_cid==nil)
-'''
-        self.lua.execute(prelude + self.origin + self.start + self.source + cases, 'playback/cid-association')
+local page,cid=associated('a',season);assert(page==season and cid=='111')
+assert(not associated('b',season))
+page,cid=associated('c',season,'222');assert(page==season and cid=='222')
+page,cid=associated('d','https://www.bilibili.com/bangumi/play/ss55')
+assert(page=='https://www.bilibili.com/bangumi/play/ss55' and cid==nil)
+''')
 
     def test_network_failure_uses_only_the_failed_entry_and_its_source(self):
-        prelude = '''
-local events, hooks, props, messages = {}, {}, {}, {}
-local mp = {
-    register_event=function(name, fn) events[name]=fn end,
-    add_hook=function(name, priority, fn) hooks[name]=fn end,
-    get_opt=function() return nil end,
-    get_property=function(key) return props[key] end,
-    get_property_number=function(key, fallback) return props[key] or fallback end,
-    get_property_native=function(key, fallback) return props[key] or fallback end,
-    commandv=function() end,
-}
-local seek_timer = {kill=function() end}
-local function release_hold() end
-local feedback_client = {show=function(text, kind)
-    assert(kind=='error'); messages[#messages+1]=text
-end}
-'''
-        cases = r'''
-local function load(id, path, referrer, headers)
-    props = {path=path, ['file-local-options/referrer']=referrer,
-             ['file-local-options/http-header-fields']=headers}
-    events['start-file']({playlist_entry_id=id})
-    hooks.on_load()
+        self.run_controller(r'''
+local props, messages = h.props, h.messages
+local function clear()
+    for key in pairs(props) do props[key]=nil end
 end
-local function finish(id, expected)
+local function load(id, path, referrer, headers)
+    clear()
+    props['file-local-options/referrer'], props['file-local-options/http-header-fields'] = referrer, headers
+    h.start(id,path)
+end
+local function finish(id, expected, duration)
     local count = #messages
-    props = {} -- Core properties may already be cleared when end-file is delivered.
-    events['end-file']({reason='error', playlist_entry_id=id, file_error='loading failed'})
-    assert(#messages==count+1 and messages[#messages]==expected, messages[#messages])
+    h.hooks.on_unload[50](); h.hooks.on_unload[60]()
+    clear() -- Core properties can disappear before end-file is delivered.
+    h.emit('end-file', {reason='error', playlist_entry_id=id, file_error='loading failed'})
+    assert(#messages==count+1 and messages[#messages]==expected and h.duration()==(duration or 4), messages[#messages])
 end
 local page = 'https://www.bilibili.com/video/BV1234567890/'
 local cdn = 'https://v.bilivideo.com/'
@@ -703,23 +809,24 @@ load(9, 'https://youtu.be/YE7VzlLtp-4?t=42')
 finish(9, '无法播放此 YouTube 视频\n请检查 yt-dlp 和网络代理')
 load(16, 'https://www.youtube.com/live/ss12_-AbCdE?si=share')
 finish(16, '无法播放此 YouTube 视频\n请检查 yt-dlp 和网络代理')
-local room
-live_room.open=function(id) room=id end
-live_room.finish=function(reason, retry_hint)
-    assert(room=='19' and reason=='error');messages[#messages+1]=retry_hint or 'live error'
+local offline='暂时无法打开直播间\n请检查网络和 yt-dlp，或打开原网页查看'
+local key = 'user-data/mpv/ytdl/json-subprocess-result/'
+for i,path in ipairs({'https://live.bilibili.com/blanc/19/?source=share', 'https://live.bilibili.com/19#player'}) do
+    load(i+9,path)
+    props[key..'status'], props[key..'stderr']=1,'ERROR: [BiliLive] 19: Streamer is not live'
+    finish(i+9,'直播间当前未开播',2)
+    load(i+9,path)
+    props[key..'status'], props[key..'stderr']=1,'ERROR: [BiliLive] 20: Streamer is not live'
+    finish(i+9,offline)
 end
-load(10, 'https://live.bilibili.com/blanc/19/?source=share'); finish(10, 'live error')
-load(11, 'https://live.bilibili.com/19#player'); finish(11, 'live error')
 load(12, 'https://live.bilibili.com.invalid/19'); finish(12, direct)
 load(13, 'https://live.bilibili.com/19/another'); finish(13, direct)
 load(14, 'https://live.bilibili.com/19'); finish(15, generic)
 local id = 'ss12_-AbCdE'
 local url = 'https://www.youtube.com/live/'..id
-local key = 'user-data/mpv/ytdl/json-subprocess-result/'
 local function youtube_error(status, diagnostic, ended_id, expected)
     load(20, url)
     props[key..'status'],props[key..'stderr']=status,diagnostic
-    hooks.on_unload()
     finish(ended_id, expected)
 end
 local prefix='ERROR: [youtube] '..id..': This live event will begin in '
@@ -742,9 +849,16 @@ youtube_error(1,'ERROR: [youtube] OtherID_123: This live stream recording is not
 youtube_error(1,replay,21,generic)
 youtube_error(1,'ERROR: [youtube] '..id..': Video unavailable',20,unavailable)
 -- A failed rejoin names the menu action even when its default key is unbound.
-network_resume.ended=function() return nil,true end
 local retry='直播暂时无法连接\n网络恢复后请选择“重新加载当前媒体”'
-load(22,'https://live.bilibili.com/19');finish(22,retry)
-load(23,url);finish(23,retry)
-'''
-        self.lua.execute(self.ytdl + prelude + self.origin + self.start + self.source + cases, 'playback/network-failure')
+for i,address in ipairs({'https://live.bilibili.com/19',url}) do
+    local entry=i+21
+    load(entry,address)
+    props['end'],props.length,props.frames='none','none','all'
+    props[key..'stdout']='input'
+    package.loaded['mp.utils'].parse_json=function() return {id=id,live_status='is_live',extractor_key='Youtube'} end
+    h.emit('file-loaded')
+    h.bindings.reload()
+    h.finish('stop')
+    load(entry,address);finish(entry,retry)
+end
+''')

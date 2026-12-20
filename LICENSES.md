@@ -66,6 +66,7 @@
 - `config/script-modules/bilibili-live.lua`
 - `config/script-modules/live-playback.lua`
 - `config/script-modules/online-tracks.lua`
+- `config/script-modules/network-open.lua`
 - `config/script-modules/network-resume.lua`
 - `config/script-modules/ytdl-result.lua`
 - `config/script-modules/bilibili-catalog.lua`

@@ -58,7 +58,11 @@ function M.new(mp, resume_source, show_position, part_changed, playing_live)
     end)
 
     mp.observe_property('idle-active', 'bool', function(_, idle)
-        if idle then next_load = nil end
+        if not idle then return end
+        next_load = nil
+        -- A cancelled replacement can reach idle without its own start-file.
+        -- Keep completed error checkpoints (no phase) for an explicit retry.
+        if pending and pending.phase == 'queued' then pending = nil end
     end)
 
     mp.add_hook('on_preloaded', 80, function()
@@ -82,7 +86,8 @@ function M.new(mp, resume_source, show_position, part_changed, playing_live)
         local previous = unloading
         unloading = nil
         -- Reload retires the original load with a stop before starting the same ID.
-        if pending and pending.phase == 'queued' and event.reason == 'stop' then return end
+        if pending and pending.phase == 'queued' and event.reason == 'stop'
+            and pending.id == event.playlist_entry_id then return end
         if pending and pending.phase == 'loading' and pending.id == event.playlist_entry_id then
             if pending.position and (event.reason == 'stop' or event.reason == 'error') then
                 next_load = pending

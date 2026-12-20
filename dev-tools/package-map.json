@@ -380,6 +380,12 @@
       "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
     },
     {
+      "source": "config/script-modules/network-open.lua",
+      "destination": "config/script-modules/network-open.lua",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+    },
+    {
       "source": "config/script-modules/network-resume.lua",
       "destination": "config/script-modules/network-resume.lua",
       "component": "author",
