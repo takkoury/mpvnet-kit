@@ -1,0 +1,92 @@
+[
+  {
+    "name": "bilibili-part",
+    "page": "https://www.bilibili.com/video/BV1ABcDe12FG?p=3&spm_id_from=fixture&t=999",
+    "adapterAcceptsPage": false,
+    "time": 12.25,
+    "handoff": "https://www.bilibili.com/video/BV1ABcDe12FG?p=3&t=12",
+    "source": {"kind": "bilibili", "id": "BV1ABcDe12FG", "part": "3", "pageStart": "999", "start": "12"},
+    "resume": "https://www.bilibili.com/video/BV1ABcDe12FG/?p=3&t=42"
+  },
+  {
+    "name": "bilibili-av",
+    "page": "https://www.bilibili.com/video/av12345/?p=2",
+    "adapterAcceptsPage": true,
+    "time": 17.25,
+    "handoff": "https://www.bilibili.com/video/av12345/?p=2&t=17",
+    "source": {"kind": "bilibili", "id": "av12345", "part": "2", "start": "17"},
+    "resume": "https://www.bilibili.com/video/av12345/?p=2&t=42"
+  },
+  {
+    "name": "bilibili-locale",
+    "page": "https://www.bilibili.com/zh-Hans/video/BV1ABcDe12FG/?p=2",
+    "adapterAcceptsPage": false,
+    "time": 23.25,
+    "handoff": "https://www.bilibili.com/video/BV1ABcDe12FG/?p=2&t=23",
+    "source": {"kind": "bilibili", "id": "BV1ABcDe12FG", "part": "2", "start": "23"},
+    "resume": "https://www.bilibili.com/video/BV1ABcDe12FG/?p=2&t=42"
+  },
+  {
+    "name": "bilibili-traditional",
+    "page": "https://www.bilibili.com/zh-Hant/video/BV1xx411c7mD/?p=2",
+    "adapterAcceptsPage": false,
+    "time": 17.25,
+    "handoff": "https://www.bilibili.com/video/BV1xx411c7mD/?p=2&t=17",
+    "source": {"kind": "bilibili", "id": "BV1xx411c7mD", "part": "2", "start": "17"},
+    "resume": "https://www.bilibili.com/video/BV1xx411c7mD/?p=2&t=42"
+  },
+  {
+    "name": "bilibili-episode",
+    "page": "https://www.bilibili.com/bangumi/play/ep123456?spm_id_from=fixture",
+    "adapterAcceptsPage": false,
+    "time": 36.25,
+    "handoff": "https://www.bilibili.com/bangumi/play/ep123456?t=36",
+    "source": {"kind": "bilibili", "id": "ep123456", "start": "36"},
+    "resume": "https://www.bilibili.com/bangumi/play/ep123456?t=42"
+  },
+  {
+    "name": "youtube-playlist-item",
+    "page": "https://www.youtube.com/watch?v=abCD_123-xY&list=PLfixture_123&index=4&si=fixture&t=999",
+    "adapterAcceptsPage": false,
+    "time": 83.25,
+    "handoff": "https://www.youtube.com/watch?v=abCD_123-xY&list=PLfixture_123&index=4&t=83",
+    "source": {"kind": "youtube", "id": "abCD_123-xY", "list": "PLfixture_123", "index": 4},
+    "resume": "https://www.youtube.com/watch?v=abCD_123-xY&t=42"
+  },
+  {
+    "name": "youtube-index-without-list",
+    "page": "https://www.youtube.com/watch?v=yeCD_123-xY&index=4",
+    "adapterAcceptsPage": true,
+    "time": 6.25,
+    "handoff": "https://www.youtube.com/watch?v=yeCD_123-xY&t=6",
+    "source": {"kind": "youtube", "id": "yeCD_123-xY"},
+    "resume": "https://www.youtube.com/watch?v=yeCD_123-xY&t=42"
+  },
+  {
+    "name": "youtube-invalid-id",
+    "page": "https://www.youtube.com/watch?v=tooShort",
+    "adapterAcceptsPage": false,
+    "time": 5.25,
+    "handoff": null,
+    "source": {"kind": "url"},
+    "resume": null
+  },
+  {
+    "name": "youtube-live",
+    "page": "https://www.youtube.com/live/abCD_123-xY",
+    "adapterAcceptsPage": false,
+    "button": false,
+    "handoff": null,
+    "source": {"kind": "youtube", "id": "abCD_123-xY"},
+    "resume": null
+  },
+  {
+    "name": "bilibili-season",
+    "page": "https://www.bilibili.com/bangumi/play/ss123456?t=8",
+    "adapterAcceptsPage": false,
+    "button": false,
+    "handoff": null,
+    "source": {"kind": "bilibili", "id": "ss123456"},
+    "resume": null
+  }
+]

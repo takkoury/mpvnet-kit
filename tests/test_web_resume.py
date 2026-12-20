@@ -3,6 +3,7 @@ from pathlib import Path
 import unittest
 
 from lua_runtime import load_lua51
+from support.web_handoff import web_handoff_cases
 
 MODULE = Path(__file__).resolve().parents[1] / 'config/script-modules/web-resume.lua'
 
@@ -14,7 +15,7 @@ class WebResume(unittest.TestCase):
         cls.modules = '\n'.join(
             'local ' + name + ' = dofile(' + json.dumps(MODULE.with_name(filename).as_posix()) + ')'
             for name, filename in [('api', 'web-resume.lua'), ('catalog', 'bilibili-catalog.lua'),
-                                   ('web_source', 'web-source.lua')]
+                                   ('web_source', 'web-source.lua'), ('youtube', 'youtube-catalog.lua')]
         )
 
     def run_case(self, case):
@@ -39,6 +40,40 @@ end,
 publish(true)
 '''
         self.lua.execute(self.modules + '\n' + fixture + case, 'web-resume')
+
+    def test_web_handoff_and_pasted_page_identify_the_expected_source_and_return_target(self):
+        def literal(value):
+            return 'nil' if value is None else json.dumps(value, ensure_ascii=False)
+
+        for case in web_handoff_cases():
+            source = case['source']
+            for origin in ('page', 'handoff'):
+                if case[origin] is None:
+                    continue
+                with self.subTest(name=case['name'], origin=origin):
+                    start = source.get('pageStart' if origin == 'page' else 'start')
+                    self.run_case(f"""
+src = {literal(case[origin])}
+local parsed = assert(web_source.parse(src))
+assert(parsed.kind == {literal(source['kind'])} and parsed.id == {literal(source.get('id'))}, 'site or ID')
+assert(parsed.part == {literal(source.get('part'))} and parsed.start == {literal(start)}, 'part or start')
+if parsed.kind == 'youtube' and parsed.page then
+    local list, index = youtube.watch_list(parsed.id, parsed.rest)
+    assert(list == {literal(source.get('list'))} and index == {literal(source.get('index'))}, 'playlist or index')
+end
+local expected = {literal(case['resume'])}
+publish(true)
+assert(props['user-data/mpvnet/web-resume-available'] == (expected ~= nil), 'resume availability')
+bind()
+assert(#fetched == 0 and not props.pause)
+if expected then
+    assert(#opened == 1 and opened[1][1] == expected, 'resume URL')
+    opened[1][2](true)
+    assert(props.pause)
+else
+    assert(#opened == 0 and #messages == 1)
+end
+""")
 
     def test_direct_page_time_and_successful_launch(self):
         self.run_case("""

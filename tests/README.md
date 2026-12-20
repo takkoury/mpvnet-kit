@@ -23,6 +23,7 @@ python -B dev-tools/run-tests.py --profile core --suite network
 | WPF 安装器、便携 ZIP、标准安装、加装及便携维护事务、Windows 外壳 | `--suite installer` | Windows PowerShell、Git（含 0.7.0/M5 固定历史）、本地 .NET 10 SDK 与 Framework 4.7.2 引用程序集。合成附件和外壳计划 |
 | 旧 PowerShell 安装路径、旧版备份、旧收据维护、兼容窗口及旧启动入口 | `--suite installer-legacy` | 原 `install` 组的全部条件（见下文），并需 PATH 中的 powershell.exe 与 .NET Framework（含系统 csc）以执行旧启动和隐藏窗口检查 |
 | 常用设置、快捷键、用户配置保存及设置窗口 | `--suite settings` | Lua 5.1、Windows PowerShell（含 PATH）与 Framework/WPF 运行环境。合成存储和隐藏窗口 |
+| 网页接手、粘贴输入和返回网页 | `--suite web-handoff` | Lua 5.1、Git、Windows PowerShell、系统 csc、本地 .NET 10 SDK 与 Framework 4.7.2 引用程序集。浏览器部分单独运行 |
 | 网络选轨、回到网页、直播重进、点播恢复、在线队列及相关控制栏行为 | `--suite network` | 已有 Lua 5.1 共享库。使用合成站点响应与调用替身 |
 | 重载时的媒体身份、暂停、标记和断点恢复 | `--suite playback-core` | 已有宿主的 libmpv。生成静音样片，断流用例只监听本机回环地址 |
 | 控制栏、字幕、播放反馈、快捷键及队列的全部 Lua 回归 | `--profile lua` | Lua 5.1。真实 mpv 输入派发及视觉效果另行验收 |
@@ -76,7 +77,19 @@ python -B dev-tools/run-tests.py --suite network
 python -B -m unittest discover -s tests -p test_playlist_input.py -v
 ```
 
-涉及网页用户脚本或指南时，可另用 [browser_handoff.mjs](fixtures/browser_handoff.mjs) 与 [browser_guide.mjs](fixtures/browser_guide.mjs)，需要已有 Node.js 22+、Chromium 和新的仓外证据目录。指南夹具另需 Windows PowerShell。站点可用性、真实取流、浏览器交接和可见提示仍需按改动实际试用。
+### 网页接手与返回
+
+修改站点规则时，先在[共同样例](fixtures/web_handoff.json)中写明页面原址、网页交给播放器的网址、协议能否直接接收原址、来源信息和返回目标。普通粘贴应保留原址，网页脚本可清理参数，协议只接收允许的格式。
+
+```powershell
+$env:MPVNET_TEST_LUA51 = 'C:/path/to/lua51.dll'
+python -B dev-tools/run-tests.py --suite web-handoff
+node tests/fixtures/browser_handoff.mjs 'C:/path/to/chrome.exe' 'D:/Builds/new-browser-evidence'
+```
+
+第一条测试命令复用 [InstallLauncher](test_install_launcher.py)、[PlaylistInput](test_playlist_input.py) 和 [WebResume](test_web_resume.py)，覆盖协议接收、两种粘贴入口、来源解析与返回网页。协议登记和接收进程均由夹具替代。
+
+第二条命令需要已有 Node.js 22+、Chromium 和新的仓外证据目录。[浏览器夹具](fixtures/browser_handoff.mjs)在合成页面上执行实际用户脚本，核对点击后交出的参数以及应拒绝或不显示按钮的场景。修改指南时另用 [browser_guide.mjs](fixtures/browser_guide.mjs)，需 Windows PowerShell。真实站点、系统协议关联及实播效果仍按改动另行验收。
 
 ## 右键菜单扩展
 

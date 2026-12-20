@@ -16,33 +16,21 @@ const script = await readFile(new URL('../../config/browser/external-player.user
 const purpleIcon = /name: 'MPV',\s*system: 'windows',\s*icon: '([^']+)'/.exec(script)[1];
 const oldIcon = /name: 'MPVNET',\s*system: 'windows',\s*icon: '([^']+)'/.exec(script)[1];
 assert.notEqual(purpleIcon, oldIcon);
-const cases = [
-    {
-        name: 'bilibili-part', page: 'https://www.bilibili.com/video/BV1ABcDe12FG?p=3&spm_id_from=fixture&t=999',
-        expected: 'https://www.bilibili.com/video/BV1ABcDe12FG?p=3&t=12', time: 12.25,
-        container: '<div class="bpx-player-video-wrap"><video></video></div>',
-    },
-    {
-        name: 'bilibili-av', page: 'https://www.bilibili.com/video/av12345/?p=2',
-        expected: 'https://www.bilibili.com/video/av12345/?p=2&t=17', time: 17.25,
-        container: '<div class="bpx-player-video-wrap"><video></video></div>',
-    },
-    {
-        name: 'bilibili-locale', page: 'https://www.bilibili.com/zh-Hans/video/BV1ABcDe12FG/?p=2',
-        expected: 'https://www.bilibili.com/video/BV1ABcDe12FG/?p=2&t=23', time: 23.25,
-        container: '<div class="bpx-player-video-wrap"><video></video></div>',
-    },
-    {
-        name: 'bilibili-episode', page: 'https://www.bilibili.com/bangumi/play/ep123456?spm_id_from=fixture',
-        expected: 'https://www.bilibili.com/bangumi/play/ep123456?t=36', time: 36.25,
-        container: '<div class="bpx-player-video-wrap"><video></video></div>',
-    },
-    {
-        name: 'youtube-playlist-item', page: 'https://www.youtube.com/watch?v=abCD_123-xY&list=PLfixture_123&index=4&si=fixture&t=999',
-        expected: 'https://www.youtube.com/watch?v=abCD_123-xY&list=PLfixture_123&index=4&t=83', time: 83.25,
-        container: '<div id="movie_player"><video class="html5-main-video"></video></div>',
-    },
-];
+const cases = JSON.parse(await readFile(new URL('./web_handoff.json', import.meta.url), 'utf8'));
+assert(cases.some(item => item.handoff === null), 'Include a refused browser handoff.');
+// These pages also drive the existing reload, migration and navigation checks.
+function scenario(name) {
+    const item = cases.find(row => row.name === name);
+    assert(item?.handoff, `Missing browser scenario: ${name}`);
+    return item;
+}
+const reloadCase = scenario('bilibili-part');
+const migrationCase = scenario('bilibili-episode');
+const navigationCase = scenario('youtube-playlist-item');
+const containers = {
+    'www.bilibili.com': '<div class="bpx-player-video-wrap"><video></video></div>',
+    'www.youtube.com': '<div id="movie_player"><video class="html5-main-video"></video></div>',
+};
 
 // A real media element seeks and plays a generated silent WAV.
 function silentWav() {
@@ -135,7 +123,7 @@ try {
             const match = cases.find(item => item.page === request.url);
             const routed = match ? command('Fetch.fulfillRequest', {
                 requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
-                body: Buffer.from(fixturePage(match.container)).toString('base64'),
+                body: Buffer.from(fixturePage(containers[new URL(match.page).hostname])).toString('base64'),
             }) : command('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
             routed.catch(error => { routeError = error; });
         }
@@ -162,7 +150,8 @@ try {
         }
     }
     let firstConfig;
-    for (const item of cases) {
+    // Seed the legacy settings fixture independently of the order in the shared file.
+    for (const item of [reloadCase, ...cases.filter(row => row !== reloadCase)]) {
         await command('Page.navigate', { url: item.page });
         await until(() => evaluate(`location.href === ${JSON.stringify(item.page)} && document.querySelector('video')?.readyState > 0`), 'fixture media metadata');
         const {frameTree} = await command('Page.getFrameTree');
@@ -203,7 +192,7 @@ try {
         // icon on the other site while upgrading the button exercised by this fixture.
         const isYouTube = new URL(item.page).hostname === 'www.youtube.com';
         const playerName = isYouTube ? 'YouTube 续看' : 'MPVNET';
-        const legacy = item.name === 'bilibili-episode';
+        const legacy = item === migrationCase;
         if (legacy) {
             const savedConfig = structuredClone(firstConfig);
             delete savedConfig.global.kitButtonDefaultsVersion;
@@ -223,6 +212,15 @@ try {
             await inScript(`GM_setValue('config', ${JSON.stringify(savedConfig)})`);
         }
         await inScript(script);
+        if (item.button === false) {
+            await until(() => inScript('currentUrl === location.href'), `route check for ${item.name}`);
+            assert.equal(item.handoff, null);
+            assert.equal(await inScript(`document.querySelector(${JSON.stringify(buttonSelector)})`), null);
+            const state = await inScript('({...fixture, page: location.href})');
+            assert.deepEqual(state.handoffs, []);
+            report.cases.push({name: item.name, ...state, button: false});
+            continue;
+        }
         const coordinates = await until(() => inScript(`(() => {
             const button = document.querySelector(${JSON.stringify(buttonSelector)});
             if (!button) return null;
@@ -247,7 +245,7 @@ try {
             assert.equal(custom.presetEvent.pauseAuto, false);
             assert.equal(activeConfig.global.buttonScale, '0.75');
         } else {
-            firstConfig = activeConfig;
+            firstConfig ??= activeConfig;
             assert(firstConfig.players.every(player => player.icon === purpleIcon && player.iconSize === 30 &&
                 player.presetEvent.syncTime && player.presetEvent.pauseAuto));
         }
@@ -264,6 +262,14 @@ try {
             });
             if (type === 'mouseMoved') assert.deepEqual(await inScript(geometry), expectedRect);
         }
+        if (item.handoff === null) {
+            // The watch route can have a button while its video ID is invalid.
+            const state = await inScript('({...fixture, page: location.href, paused: video.paused, toast: toastDiv.textContent})');
+            assert(state.trusted && state.toast && !state.paused);
+            assert.deepEqual(state.handoffs, []);
+            report.cases.push({name: item.name, ...state, button: true});
+            continue;
+        }
         const state = await until(() => inScript(`fixture.handoffs.length && fixture.pauseEvents && {
             ...fixture, paused: document.querySelector('video').paused, page: location.href
         }`), 'a single handler hand-off and native media pause');
@@ -276,7 +282,7 @@ try {
         assert(handoff.url.startsWith(prefix) && handoff.playingAtHandoff);
         assert.equal(handoff.target, '_self');
         const decoded = gunzipSync(Buffer.from(handoff.url.slice(prefix.length), 'base64')).toString('utf8');
-        assert.equal(decoded, JSON.stringify(item.expected));
+        assert.equal(decoded, JSON.stringify(item.handoff), item.name);
         await command('Input.dispatchKeyEvent', {type: 'keyDown', key: 'e', code: 'KeyE', modifiers: 3});
         await command('Input.dispatchKeyEvent', {type: 'keyUp', key: 'e', code: 'KeyE', modifiers: 3});
         assert.equal(await evaluate("document.getElementById('mpvnet-kit-external-player-settings-frame').contentDocument.getElementById('mpvnet-kit-external-player-settings').shadowRoot"), null);
@@ -373,7 +379,7 @@ try {
         assert.deepEqual(saved.players.map(p => p.presetEvent), before.players.map(p => p.presetEvent));
         assert.equal(Number(saved.global.buttonXCoord), expectedRect[2]);
         assert.equal(Number(saved.global.buttonYCoord), expectedRect[3]);
-        if (item.name === 'bilibili-part') {
+        if (item === reloadCase) {
             // This site's player can reload the same element first and update ?p= later.
             await inScript(`(async () => {
                 toggleSettings();
@@ -391,7 +397,7 @@ try {
             report.mediaBeforeRoute = JSON.parse(gunzipSync(Buffer.from(request.slice(prefix.length), 'base64')).toString('utf8'));
             assert.equal(report.mediaBeforeRoute, 'https://www.bilibili.com/video/BV1ABcDe12FG?p=4&t=16');
         }
-        if (isYouTube) {
+        if (item === navigationCase) {
             await evaluate(`window.siteKeys = 0; document.addEventListener('keydown', e => {
                 if (e.key === 'k' && !e.target.matches('input, textarea')) { window.siteKeys++; e.preventDefault(); }
             }, true)`);

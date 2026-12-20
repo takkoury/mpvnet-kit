@@ -127,6 +127,18 @@ class RunnerContract(unittest.TestCase):
             powershell.assert_not_called()
             which.assert_not_called()
 
+    def test_web_handoff_preflights_both_compilers_without_playlist_or_browser_fixtures(self):
+        self.assertEqual(set(runner.SUITES['web-handoff']), {
+            'test_install_launcher.InstallLauncher', 'test_playlist_input.PlaylistInput', 'test_web_resume.WebResume'})
+        with patch.object(os, 'environ', {'MPVNET_TEST_LUA51': 'lua'}), patch('lua_runtime.load_lua51') as lua, \
+             patch.object(runner, 'powershell_path'), patch.object(runner, 'launcher_compiler') as launcher, \
+             patch.object(runner.shutil, 'which', side_effect=lambda n: n if n in ('git', 'powershell.exe') else None), \
+             patch('support.playlist_compiler.playlist_compiler') as playlist:
+            runner.preflight([], suites=['web-handoff'])
+            lua.assert_called_once()
+            launcher.assert_called_once()
+            playlist.assert_called_once()
+
     def test_settings_suite_requires_lua_and_powershell_without_playlist_or_sdk(self):
         import lua_runtime
         with patch.object(os, 'environ', {'MPVNET_TEST_LUA51': 'lua'}), \

@@ -9,6 +9,7 @@ import time
 import unittest
 
 from support.install_fixtures import checked_fixture_root, launcher_compiler
+from support.web_handoff import web_handoff_cases
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -128,15 +129,30 @@ class InstallLauncher(unittest.TestCase):
                 cwd=folder, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
             self.assertEqual(result.returncode, 0, (result.stdout, result.stderr))
             (folder / 'mpvnet.exe').write_bytes(adapter.read_bytes())
-            url = 'https://www.bilibili.com/video/BV1xx411c7mD/?p=2&t=17'
-            status = run_web_adapter(adapter, url, config)
-            error = folder / 'error.txt'
-            self.assertEqual(status, 0, error.read_text(encoding='utf-8') if error.exists() else '')
-            captured = folder / 'capture.txt'
-            deadline = time.monotonic() + 5
-            while not captured.exists() and time.monotonic() < deadline:
-                time.sleep(0.05)
-            self.assertEqual(captured.read_text(encoding='utf-8').splitlines(), [str(config), url])
+            for case in web_handoff_cases():
+                # A page may include tracking parameters or a localized path.
+                # The decoded argument emitted by the preset must always pass.
+                with self.subTest(name=case['name'], origin='page'):
+                    self.check_web_adapter(adapter, config, case['page'], case['adapterAcceptsPage'])
+                if case['handoff'] is not None:
+                    with self.subTest(name=case['name'], origin='handoff'):
+                        self.check_web_adapter(adapter, config, case['handoff'], True)
+
+    def check_web_adapter(self, adapter, config, url, accepted):
+        folder = adapter.parent
+        captured = folder / 'capture.txt'
+        status = run_web_adapter(adapter, url, config)
+        error = folder / 'error.txt'
+        self.assertEqual(status, 0 if accepted else 2,
+                         error.read_text(encoding='utf-8') if error.exists() else url)
+        if not accepted:
+            self.assertFalse(captured.exists())
+            return
+        deadline = time.monotonic() + 5
+        while not captured.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertEqual(captured.read_text(encoding='utf-8').splitlines(), [str(config), url])
+        captured.unlink()
 
     def test_missing_installer_explains_how_to_retry(self):
         self.check_launcher(None, 1, '找不到安装程序。请解压完整的安装包，然后重试。')

@@ -2,12 +2,13 @@
 import json
 import os
 from pathlib import Path
-import re
-import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+
+from support.playlist_compiler import playlist_compiler
+from support.web_handoff import web_handoff_cases
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,23 +20,8 @@ class PlaylistInput(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory(prefix='mpvnet-playlist-input-')
         cls.addClassCleanup(cls.temporary.cleanup)
         cls.directory = Path(cls.temporary.name)
-        dotnet = shutil.which('dotnet')
-        if not dotnet:
-            raise AssertionError('Local .NET 10 SDK required; no dependencies are installed by this test')
-        sdks = subprocess.run([dotnet, '--list-sdks'], capture_output=True, text=True, check=True)
-        versions = []
-        for line in sdks.stdout.splitlines():
-            match = re.fullmatch(r'(10\.\d+\.\d+) \[(.+)\]', line.strip())
-            if match:
-                versions.append((tuple(map(int, match[1].split('.'))), Path(match[2])/match[1]))
-        if not versions:
-            raise AssertionError('Local .NET 10 SDK required')
-        compiler = max(versions)[1]/'Roslyn/bincore/csc.dll'
-        references = Path(os.environ['ProgramFiles(x86)'])/'Reference Assemblies/Microsoft/Framework/.NETFramework/v4.7.2'
-        common = [dotnet, str(compiler), '-nologo', '-noconfig', '-nostdlib+', '-utf8output',
+        common = [*playlist_compiler(), '-nologo', '-noconfig', '-nostdlib+', '-utf8output',
                   '-codepage:65001', '-langversion:7.3', '-warnaserror+',
-                  *(f'-reference:{references/name}' for name in ('mscorlib.dll', 'System.dll', 'System.Core.dll',
-                    'System.Web.Extensions.dll', 'System.Windows.Forms.dll', 'System.Drawing.dll')),
                   str(ROOT/'config/helpers/playlist-input.cs'), str(ROOT/'config/helpers/playlist-files.cs')]
         cls.executable = cls.directory/'KitPlaylistInput.exe'
         cls.probe = cls.directory/'PlaylistInputProbe.exe'
@@ -447,6 +433,15 @@ class PlaylistInput(unittest.TestCase):
         response = self.invoke(operation='clipboard', clipboard='\n\r\n')
         self.assertEqual(response['status'], 'ok')
         self.assertEqual(response['entries'], [])
+
+    def test_web_handoff_pages_stay_intact_on_paste(self):
+        # Pasting HTTP(S) URLs does not require support for the website's handoff button.
+        pages = [case['page'] for case in web_handoff_cases()]
+        for operation in ('clipboard-url', 'clipboard'):
+            with self.subTest(operation=operation):
+                result = self.invoke(operation=operation, clipboard='\n'.join(pages))
+                self.assertEqual([(e['kind'], e['path']) for e in result['entries']],
+                                 [('native', url) for url in pages])
 
     def test_share_text_preserves_the_original_url_in_all_clipboard_modes(self):
         short = 'https://b23.tv/AbCdE12'

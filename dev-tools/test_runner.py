@@ -93,6 +93,9 @@ SUITES = {
     'installer-legacy': (
         *PROFILES['install'], 'test_install_launcher.InstallLauncher', 'test_installer_ui.InstallerUI',
     ),
+    'web-handoff': (
+        'test_install_launcher.InstallLauncher', 'test_playlist_input.PlaylistInput', 'test_web_resume.WebResume',
+    ),
     'settings': (
         'test_settings_build.SettingsBuild', 'test_user_preferences_export.UserPreferencesExport',
         'test_user_settings.UserSettings', 'test_user_shortcuts.UserShortcuts', 'test_settings_display.SettingsDisplay',
@@ -123,6 +126,8 @@ REQUIREMENTS = {
                          'MPVNET_LEGACY_ROOT/PACKAGE、MPVNET_MAINTENANCE_ROOT/PACKAGE、'
                          'MPVNET_USER_UPGRADE_ROOT/OLD_PACKAGE/NEW_PACKAGE'),
     'settings': 'Windows PowerShell（含 PATH）与 Framework/WPF 运行环境；MPVNET_TEST_LUA51',
+    'web-handoff': ('MPVNET_TEST_LUA51、Git、Windows PowerShell、系统 csc、.NET 10 SDK 和 Framework 4.7.2 引用；'
+                    '网页协议、粘贴和返回网页，Chromium 交接另验'),
     'network': 'MPVNET_TEST_LUA51；合成站点返回、播放器及浏览器调用替身',
     'playback-core': 'MPVNET_TEST_LIBMPV：已有宿主的播放核心；使用独立的临时配置和合成音频',
 }
@@ -226,6 +231,9 @@ def preflight(profiles, *, suites=()):
         checked_fixture_root(helper_root, ROOT, mode='unique')
     if 'test_install_launcher.InstallLauncher' in helpers:
         launcher_compiler()
+    if 'test_playlist_input.PlaylistInput' in helpers:
+        from support.playlist_compiler import playlist_compiler
+        playlist_compiler()
     if standard:
         _preflight_standard()
 
