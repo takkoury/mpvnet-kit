@@ -1,6 +1,6 @@
 # Component licenses
 
-本项目独立编写的代码、配置和公开文档采用根目录的 [MIT 许可](LICENSE)。随包适用文件见下方清单。第三方组件及其派生修改遵循各自许可。菜单扩展 DLL 的源码位于源码仓库的 `src/context-menu/`，构建方法见 `CONTRIBUTING.md`。
+本项目独立编写的代码、配置和公开文档采用根目录的 [MITNC-1.0 许可](LICENSE)。随包适用文件见下方清单。第三方组件及其派生修改遵循各自许可。菜单扩展 DLL 的源码位于源码仓库的 `src/context-menu/`，构建方法见 `CONTRIBUTING.md`。
 
 | 组件 | 已保留的许可/说明 |
 | --- | --- |
@@ -9,15 +9,15 @@
 | thumbfast | [MPL-2.0](licenses/thumbfast/LICENSE)及[来源](licenses/thumbfast/NOTICE.md) |
 | Anime4K shader | 六份为 [MIT](licenses/anime4k/LICENSE)，两份 AutoDownscalePre 为 [Unlicense](licenses/anime4k/UNLICENSE)；文件头与[固定来源](licenses/anime4k/SOURCE.md)保留 |
 | Bilibili 弹幕兼容组件 | 原[GPL许可证](config/scripts/bilibiliAssert/LICENSE)及文件头归属保留；本地兼容改动见源码 |
-| 网络播放主界面 `assets/screenshots/overview.png` | 展示 [Pastel＊Palettes「TITLE IDOL」动画 MV](https://www.bilibili.com/video/BV1y34y1z7uu/) 的播放画面及 B 站弹幕。画面与弹幕归各自权利人所有，不在本项目 MIT 适用清单内 |
-| 含影视画面的界面演示图片 | `assets/screenshots/controls.png`、`assets/screenshots/playlist.png`、`assets/screenshots/subtitle.png`、`assets/screenshots/capture.webp` 包含 Ruri no Houseki 影视画面，源媒体权利归原权利人。这些图片不在本项目 MIT 适用清单内 |
-| 旧版快捷键窗口截图 `assets/screenshots/hotkey.png` | 由维护者提供，用于历史版本说明，未列入本项目 MIT 适用清单 |
-| 常用设置界面示意 `assets/screenshots/settings.png`、`assets/screenshots/settings-shortcuts.png` | 从本项目控件绘制，不含影视画面；采用本项目 MIT 许可 |
-| 音轨选择器示意 `assets/screenshots/selector.png` | 从本项目选择器 ASS 输出离屏渲染，使用合成轨道信息，不含影视画面；采用本项目 MIT 许可 |
-| 右键菜单示意 `assets/screenshots/context-menu.png` | 从真实宿主已打开的菜单控件离屏绘制，按实际屏幕坐标保留级联重叠；不含影视画面，采用本项目 MIT 许可 |
-| 下列独立自有文件 | [MIT](LICENSE)；第三方文件与派生修改排除 |
+| 网络播放主界面 `assets/screenshots/overview.png` | 展示 [Pastel＊Palettes「TITLE IDOL」动画 MV](https://www.bilibili.com/video/BV1y34y1z7uu/) 的播放画面及 B 站弹幕。画面与弹幕归各自权利人所有，不在本项目 MITNC-1.0 适用清单内 |
+| 含影视画面的界面演示图片 | `assets/screenshots/controls.png`、`assets/screenshots/playlist.png`、`assets/screenshots/subtitle.png`、`assets/screenshots/capture.webp` 包含 Ruri no Houseki 影视画面，源媒体权利归原权利人。这些图片不在本项目 MITNC-1.0 适用清单内 |
+| 旧版快捷键窗口截图 `assets/screenshots/hotkey.png` | 由维护者提供，用于历史版本说明，未列入本项目 MITNC-1.0 适用清单 |
+| 常用设置界面示意 `assets/screenshots/settings.png`、`assets/screenshots/settings-shortcuts.png` | 从本项目控件绘制，不含影视画面；采用本项目 MITNC-1.0 许可 |
+| 音轨选择器示意 `assets/screenshots/selector.png` | 从本项目选择器 ASS 输出离屏渲染，使用合成轨道信息，不含影视画面；采用本项目 MITNC-1.0 许可 |
+| 右键菜单示意 `assets/screenshots/context-menu.png` | 从真实宿主已打开的菜单控件离屏绘制，按实际屏幕坐标保留级联重叠；不含影视画面，采用本项目 MITNC-1.0 许可 |
+| 下列独立自有文件 | [MITNC-1.0](LICENSE)；第三方文件与派生修改排除 |
 
-离线安装 EXE 默认使用 WPF。安装器和维护程序的源码位于 `src/installer/`，旧版兼容启动器和网页播放适配器的源码分别位于 `src/player-launch/` 和 `src/web-player/`。这些自有代码和 `src/inno-installer/` 下的兼容向导脚本采用项目 MIT 许可。兼容向导使用 Inno Setup，简体中文语言文件保留上游译者署名。完整包附有 `licenses/inno-6.7.4/LICENSE.txt`。
+离线安装 EXE 默认使用 WPF。安装器和维护程序的源码位于 `src/installer/`，旧版兼容启动器和网页播放适配器的源码分别位于 `src/player-launch/` 和 `src/web-player/`。这些自有代码和 `src/inno-installer/` 下的兼容向导脚本采用项目 MITNC-1.0 许可。兼容向导使用 Inno Setup，简体中文语言文件保留上游译者署名。完整包附有 `licenses/inno-6.7.4/LICENSE.txt`。
 
 ### 离线包中的上游材料
 
@@ -42,7 +42,7 @@
 | Deno 2.9.8 | 保留官方 Windows x64 ZIP、MIT 原文及依赖声明。Rust crate 声明取自该版本 Cargo.lock 所列的校验通过的源码包，另含所用 Rust 标准库、TypeScript、Node 和 Undici 声明。 [Deno 发行页面](https://github.com/denoland/deno/releases/tag/v2.9.8) |
 | URL Scheme Handler 1.0.4 | 安装网页组件时，WPF 安装器从上述 Python 原始 ZIP 提取微软的 `vcruntime140.dll` 至 Handler 目录。该文件的 Microsoft Distributable Code 条款见 ZIP 内的 LICENSE.txt。保留官方原始 EXE、MIT 原文、Rust 标准库声明及从 EXE 中识别的版本化 crate 声明。 [URL Scheme Handler 发行页面](https://github.com/LuckyPuppy514/url-scheme-handler/releases/tag/v1.0.4) |
 
-## MIT 适用文件
+## MITNC-1.0 适用文件
 
 以下清单对应完整离线包 `manifest.json` 中 `component` 为 `author` 的文件。第三方组件的归属见上文。后续新增或移植代码必须重新核对来源，不能仅凭路径推断许可。
 

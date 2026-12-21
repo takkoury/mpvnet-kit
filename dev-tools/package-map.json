@@ -20,7 +20,7 @@
         "source": "tools/portable-release.json",
         "destination": "tools/portable-release.json",
         "component": "author",
-        "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+        "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
       },
       {
         "source": "licenses/mpvnet-7.1.2.0/mpvnet-License.txt",
@@ -104,55 +104,55 @@
         "source": "tools/installer-home.psm1",
         "destination": "tools/installer-home.psm1",
         "component": "author",
-        "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+        "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
       },
       {
         "source": "tools/installer-location.ps1",
         "destination": "tools/installer-location.ps1",
         "component": "author",
-        "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+        "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
       },
       {
         "source": "tools/inno-maintenance.ps1",
         "destination": "tools/inno-maintenance.ps1",
         "component": "author",
-        "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+        "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
       },
       {
         "source": "tools/browser-connection.psm1",
         "destination": "tools/browser-connection.psm1",
         "component": "author",
-        "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+        "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
       },
       {
         "source": "tools/optional-tools.psm1",
         "destination": "tools/optional-tools.psm1",
         "component": "author",
-        "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+        "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
       },
       {
         "source": "tools/KitWebPlayer.exe",
         "destination": "tools/KitWebPlayer.exe",
         "component": "author",
-        "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+        "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
       },
       {
         "source": "tools/KitPlayerLaunch.exe",
         "destination": "tools/KitPlayerLaunch.exe",
         "component": "author",
-        "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+        "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
       },
       {
         "source": "tools/installer-shortcuts.psm1",
         "destination": "tools/installer-shortcuts.psm1",
         "component": "author",
-        "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+        "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
       },
       {
         "source": "dev-tools/build-ffmpeg.sh",
         "destination": "licenses/optional-tools/build-ffmpeg.sh",
         "component": "author",
-        "origin": "mpvnet-kit authors; MIT; corresponding FFmpeg build script"
+        "origin": "mpvnet-kit authors; MITNC-1.0; corresponding FFmpeg build script"
       },
       {
         "source": "licenses/optional-tools/deno-LICENSE.txt",
@@ -305,229 +305,229 @@
       "source": "config/scripts/audio-controls.lua",
       "destination": "config/scripts/audio-controls.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/scripts/motion-controls.lua",
       "destination": "config/scripts/motion-controls.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/scripts/update-check.lua",
       "destination": "config/scripts/update-check.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/update-check.cs",
       "destination": "config/helpers/update-check.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/update-window.cs",
       "destination": "config/helpers/update-window.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/update-host.cs",
       "destination": "config/helpers/update-host.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/KitUpdate.exe",
       "destination": "config/helpers/KitUpdate.exe",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/feedback.lua",
       "destination": "config/script-modules/feedback.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/web-source.lua",
       "destination": "config/script-modules/web-source.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/web-resume.lua",
       "destination": "config/script-modules/web-resume.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/bilibili-catalog.lua",
       "destination": "config/script-modules/bilibili-catalog.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/bilibili-live.lua",
       "destination": "config/script-modules/bilibili-live.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/live-playback.lua",
       "destination": "config/script-modules/live-playback.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/network-open.lua",
       "destination": "config/script-modules/network-open.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/network-resume.lua",
       "destination": "config/script-modules/network-resume.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/ytdl-result.lua",
       "destination": "config/script-modules/ytdl-result.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/online-tracks.lua",
       "destination": "config/script-modules/online-tracks.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/youtube-catalog.lua",
       "destination": "config/script-modules/youtube-catalog.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/scripts/feedback-osd.lua",
       "destination": "config/scripts/feedback-osd.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/extensions/KitContextMenu/KitContextMenu.dll",
       "destination": "config/extensions/KitContextMenu/KitContextMenu.dll",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; reproducible source in src/context-menu; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; reproducible source in src/context-menu; scope in LICENSES.md"
     },
     {
       "source": "config/script-opts/stats.conf",
       "destination": "config/script-opts/stats.conf",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/playlist-selector-data.lua",
       "destination": "config/script-modules/playlist-selector-data.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/selector-menu.lua",
       "destination": "config/script-modules/selector-menu.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/properties-data.lua",
       "destination": "config/script-modules/properties-data.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/bindings-data.lua",
       "destination": "config/script-modules/bindings-data.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/subtitle-lines.lua",
       "destination": "config/script-modules/subtitle-lines.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/watch-later-data.lua",
       "destination": "config/script-modules/watch-later-data.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/watch-later-store.ps1",
       "destination": "config/helpers/watch-later-store.ps1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/history-data.lua",
       "destination": "config/script-modules/history-data.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/history-store.ps1",
       "destination": "config/helpers/history-store.ps1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/scripts/track-selection.lua",
       "destination": "config/scripts/track-selection.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/track-selector.lua",
       "destination": "config/script-modules/track-selector.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/scripts/media-info.lua",
       "destination": "config/scripts/media-info.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/media-info-data.cs",
       "destination": "config/helpers/media-info-data.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/media-info-view.cs",
       "destination": "config/helpers/media-info-view.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/scripts/about-window.lua",
       "destination": "config/scripts/about-window.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/about-window.ps1",
       "destination": "config/helpers/about-window.ps1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/about-window.cs",
       "destination": "config/helpers/about-window.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "assets/screenshots/context-menu.png",
@@ -557,55 +557,55 @@
       "source": "config/input.conf",
       "destination": "config/input.conf",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/mpvnet.conf",
       "destination": "config/mpvnet.conf",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/mpv.conf",
       "destination": "config/mpv.conf",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/scripts/playlist-controls.lua",
       "destination": "config/scripts/playlist-controls.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/playlist-input.lua",
       "destination": "config/script-modules/playlist-input.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/playlist-input.cs",
       "destination": "config/helpers/playlist-input.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/playlist-files.cs",
       "destination": "config/helpers/playlist-files.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/KitPlaylistInput.exe",
       "destination": "config/helpers/KitPlaylistInput.exe",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/scripts/subtitle-controls.lua",
       "destination": "config/scripts/subtitle-controls.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/scripts/thumbfast.lua",
@@ -617,7 +617,7 @@
       "source": "config/scripts/capture-controls.lua",
       "destination": "config/scripts/capture-controls.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/scripts/modernz.lua",
@@ -629,13 +629,13 @@
       "source": "config/scripts/enhancement-controls.lua",
       "destination": "config/scripts/enhancement-controls.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/scripts/playback-feedback.lua",
       "destination": "config/scripts/playback-feedback.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/scripts/bilibiliAssert/Danmu2Ass.py",
@@ -665,79 +665,79 @@
       "source": "config/script-opts/enhancement-controls.conf",
       "destination": "config/script-opts/enhancement-controls.conf",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-opts/thumbfast.conf",
       "destination": "config/script-opts/thumbfast.conf",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-opts/modernz.conf",
       "destination": "config/script-opts/modernz.conf",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-opts/bilibiliAssert.conf",
       "destination": "config/script-opts/bilibiliAssert.conf",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/capture-media.ps1",
       "destination": "config/helpers/capture-media.ps1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/media-info-window.ps1",
       "destination": "config/helpers/media-info-window.ps1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/playlist-window.ps1",
       "destination": "config/helpers/playlist-window.ps1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/playlist-window-controls.cs",
       "destination": "config/helpers/playlist-window-controls.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/playlist-context-menu.cs",
       "destination": "config/helpers/playlist-context-menu.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/KitPlaylistWindow.dll",
       "destination": "config/helpers/KitPlaylistWindow.dll",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/media-path-action.ps1",
       "destination": "config/helpers/media-path-action.ps1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/system-http-proxy.ps1",
       "destination": "config/helpers/system-http-proxy.ps1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/browser/youtube-play-event.txt",
       "destination": "config/browser/youtube-play-event.txt",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/shaders/anime4k/Anime4K_Clamp_Highlights.glsl",
@@ -839,103 +839,103 @@
       "source": "README.md",
       "destination": "README.md",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "CHANGELOG.md",
       "destination": "CHANGELOG.md",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "LICENSES.md",
       "destination": "LICENSES.md",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "docs/installation.md",
       "destination": "docs/installation.md",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "docs/standard-installation.md",
       "destination": "docs/standard-installation.md",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "docs/addon-installation.md",
       "destination": "docs/addon-installation.md",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "docs/portable-installation.md",
       "destination": "docs/portable-installation.md",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "docs/legacy-installation.md",
       "destination": "docs/legacy-installation.md",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "docs/inno-installation.md",
       "destination": "docs/inno-installation.md",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": ".gitignore",
       "destination": ".gitignore",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/mpvnet-paths.lua",
       "destination": "config/script-modules/mpvnet-paths.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-opts/mpvnet-local.conf.example",
       "destination": "config/script-opts/mpvnet-local.conf.example",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": ".gitattributes",
       "destination": ".gitattributes",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "tools/install.ps1",
       "destination": "tools/install.ps1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "tools/restore.ps1",
       "destination": "tools/restore.ps1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "tools/check-dependencies.ps1",
       "destination": "tools/check-dependencies.ps1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "tools/common.psm1",
       "destination": "tools/common.psm1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "licenses/anime4k/UNLICENSE",
@@ -947,49 +947,49 @@
       "source": "LICENSE",
       "destination": "LICENSE",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "Install.cmd",
       "destination": "Install.cmd",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "tools/installer.ps1",
       "destination": "tools/installer.ps1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "tools/installer-ui.cs",
       "destination": "tools/installer-ui.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "tools/clean-install.psm1",
       "destination": "tools/clean-install.psm1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "tools/portable-install.psm1",
       "destination": "tools/portable-install.psm1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "docs/configuration.md",
       "destination": "docs/configuration.md",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "docs/features.md",
       "destination": "docs/features.md",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "assets/screenshots/overview.png",
@@ -1031,139 +1031,139 @@
       "source": "config/scripts/user-shortcuts.lua",
       "destination": "config/scripts/user-shortcuts.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/user-shortcuts.lua",
       "destination": "config/script-modules/user-shortcuts.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/shortcuts-window.ps1",
       "destination": "config/helpers/shortcuts-window.ps1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/shortcut-key-names.cs",
       "destination": "config/helpers/shortcut-key-names.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/user-preferences-storage.cs",
       "destination": "config/helpers/user-preferences-storage.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "tools/legacy-releases.json",
       "destination": "tools/legacy-releases.json",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "tools/legacy-install.psm1",
       "destination": "tools/legacy-install.psm1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "tools/prepare-legacy.ps1",
       "destination": "tools/prepare-legacy.ps1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "tools/maintenance.psm1",
       "destination": "tools/maintenance.psm1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "tools/maintain.ps1",
       "destination": "tools/maintain.ps1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/script-modules/user-settings.lua",
       "destination": "config/script-modules/user-settings.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/scripts/settings-options.lua",
       "destination": "config/scripts/settings-options.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/scripts/user-settings.lua",
       "destination": "config/scripts/user-settings.lua",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/settings-storage.ps1",
       "destination": "config/helpers/settings-storage.ps1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/settings-window.ps1",
       "destination": "config/helpers/settings-window.ps1",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/settings-preview.cs",
       "destination": "config/helpers/settings-preview.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/settings-controls.cs",
       "destination": "config/helpers/settings-controls.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/settings-shortcuts.cs",
       "destination": "config/helpers/settings-shortcuts.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/settings-chrome.cs",
       "destination": "config/helpers/settings-chrome.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/settings-close.cs",
       "destination": "config/helpers/settings-close.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/settings-window.cs",
       "destination": "config/helpers/settings-window.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/settings-host.cs",
       "destination": "config/helpers/settings-host.cs",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/helpers/KitSettings.exe",
       "destination": "config/helpers/KitSettings.exe",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "config/browser/external-player.user.js",
@@ -1175,7 +1175,7 @@
       "source": "config/browser/guide.html",
       "destination": "config/browser/guide.html",
       "component": "author",
-      "origin": "mpvnet-kit authors; MIT; scope in LICENSES.md"
+      "origin": "mpvnet-kit authors; MITNC-1.0; scope in LICENSES.md"
     },
     {
       "source": "licenses/external-player-1.2.7/LICENSE",

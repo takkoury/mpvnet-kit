@@ -140,4 +140,4 @@
 
 可选功能还使用 [External Player](https://greasyfork.org/zh-CN/scripts/518677-external-player)、[URL Scheme Handler](https://github.com/LuckyPuppy514/url-scheme-handler)、[FFmpeg](https://www.ffmpeg.org/)、[Python](https://www.python.org/)、[yt-dlp](https://github.com/yt-dlp/yt-dlp) 和 [Deno](https://deno.com/)。
 
-独立自有代码、配置和文档采用 [MIT](LICENSE)；第三方组件及其派生修改分别遵循各自许可。完整来源、归属和许可范围见[组件许可](LICENSES.md)。
+独立自有代码、配置和文档采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)；第三方组件及其派生修改分别遵循各自许可。完整来源、归属和许可范围见[组件许可](LICENSES.md)。

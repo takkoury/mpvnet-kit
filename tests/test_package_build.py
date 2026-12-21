@@ -28,7 +28,7 @@ class PackageBuild(unittest.TestCase):
         spec = json.loads((ROOT / 'dev-tools/package-map.json').read_text(encoding='utf-8'))
         files = spec['files'] + spec['portable']['files']
         licenses = (ROOT / 'LICENSES.md').read_text(encoding='utf-8')
-        notices, _, section = licenses.partition('## MIT 适用文件')
+        notices, _, section = licenses.partition('## MITNC-1.0 适用文件')
         listed = re.findall(r'^- `([^`]+)`$', section.partition('\n## ')[0], re.MULTILINE)
         self.assertCountEqual(listed, [f['destination'] for f in files if f['component'] == 'author'])
         for item in files:
