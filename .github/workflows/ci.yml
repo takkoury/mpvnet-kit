@@ -1,0 +1,55 @@
+name: Windows CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Migration tests reconstruct the 0.7.0 and M5 configurations.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          architecture: x64
+
+      - name: Build the Lua 5.1 test library
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $archive = 'lua-5.1.5.tar.gz'
+          Invoke-WebRequest "https://www.lua.org/ftp/$archive" -OutFile $archive -MaximumRetryCount 2
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '2640fc56a795f29d28ef15e13c34a47e223960b0240e8cb0a82d9b0738695333') {
+            throw 'Lua source checksum mismatch'
+          }
+          tar.exe -xzf $archive
+
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $devShell = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'Common7\Tools\Launch-VsDevShell.ps1'
+          if (!$devShell) { throw 'Visual Studio with x64 C++ tools is required' }
+          & $devShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          Set-Location lua-5.1.5/src
+          $sources = (Get-ChildItem -Path '*.c' -Exclude lua.c,luac.c,print.c).Name
+          cl.exe /nologo /O2 /LD /MD /DLUA_BUILD_AS_DLL /D_CRT_SECURE_NO_WARNINGS /Felua51.dll @sources
+          "MPVNET_TEST_LUA51=$PWD\lua51.dll" >> $env:GITHUB_ENV
+
+      - name: Run core, Lua and installer regressions
+        shell: pwsh
+        run: |
+          # Keep deeply nested installer backups on a short, separate NTFS path.
+          $fixtures = New-Item -ItemType Directory -Path "$env:SystemDrive\kit-$([IO.Path]::GetRandomFileName())"
+          $env:TMPDIR = $env:TEMP = $env:TMP = $fixtures.FullName
+          python -B dev-tools/run-tests.py --profile core --profile lua --suite installer

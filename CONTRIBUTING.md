@@ -115,7 +115,19 @@ python -B dev-tools/run-tests.py --profile core
 python -B dev-tools/run-tests.py --profile core --profile lua
 ```
 
-入口检查所选测试组的前置条件，并保留原有测试环境变量。缺少必要条件或出现未列入允许范围的跳过时，整次运行失败；报告中应区分通过、失败和允许跳过的项目。测试组范围、环境变量、夹具准备及具体用例说明统一见[测试说明](tests/README.md)。历史发行夹具默认读取本仓库保留的提交，不需要另一个代码仓库。测试使用 Python 标准库，不增加 pytest 或 CI 依赖。
+入口检查所选测试组的前置条件，并保留原有测试环境变量。缺少必要条件或出现未列入允许范围的跳过时，整次运行失败；报告中应区分通过、失败和允许跳过的项目。测试组范围、环境变量、夹具准备及具体用例说明统一见[测试说明](tests/README.md)。历史发行夹具默认读取本仓库保留的提交，不需要另一个代码仓库。测试使用 Python 标准库，本地运行无需安装 pytest 或 GitHub Actions 工具。
+
+### Windows CI
+
+推送到 `main`、新建或更新 PR 时，GitHub Actions 会运行 [Windows CI](.github/workflows/ci.yml)。也可在 **Actions → Windows CI → Run workflow** 手动运行。要在本地复现，按[测试说明](tests/README.md)准备安装器所需的工具和历史提交，将 `MPVNET_TEST_LUA51` 指向已有的 Lua 5.1 共享库，再运行以下命令。
+
+```powershell
+python -B dev-tools/run-tests.py --profile core --profile lua --suite installer
+```
+
+工作流检出完整历史，使用 Windows 镜像中的 .NET 10 SDK 和 .NET Framework 4.7.2 引用程序集。它核对 [Lua 5.1.5 官方源码](https://www.lua.org/ftp/)的 SHA-256 后，用 MSVC 临时编译测试 DLL。CI 未提供上游 `InputHelp.cs`，允许跳过对应的快捷键快照对照。其余检查若缺少必要条件，工作流会失败。
+
+CI 只运行上述回归，不构建或发布正式发行件。涉及真实播放、系统登记或窗口交互的改动仍需按场景另行验收。
 
 ## 界面入口清单
 
