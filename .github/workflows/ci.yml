@@ -43,7 +43,8 @@ jobs:
           & $devShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
           Set-Location lua-5.1.5/src
           $sources = (Get-ChildItem -Path '*.c' -Exclude lua.c,luac.c,print.c).Name
-          cl.exe /nologo /O2 /LD /MD /DLUA_BUILD_AS_DLL /D_CRT_SECURE_NO_WARNINGS /Felua51.dll @sources
+          # /MT keeps Lua's byte patterns in the C locale, independent of Python's LC_CTYPE.
+          cl.exe /nologo /O2 /LD /MT /DLUA_BUILD_AS_DLL /D_CRT_SECURE_NO_WARNINGS /Felua51.dll @sources
           "MPVNET_TEST_LUA51=$PWD\lua51.dll" >> $env:GITHUB_ENV
 
       - name: Run core, Lua and installer regressions

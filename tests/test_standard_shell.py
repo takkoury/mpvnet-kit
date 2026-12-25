@@ -85,6 +85,25 @@ static class Probe
 }
 '''
 
+# WScript.Shell loses link names outside the system code page. Read the
+# complete legacy arguments via the property store (GetLink.Arguments truncates).
+READ_AND_EDIT_SHORTCUT = r'''
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$folder = (New-Object -ComObject Shell.Application).NameSpace([IO.Path]::GetDirectoryName($env:PROBE_LINK))
+$name = [IO.Path]::GetFileName($env:PROBE_LINK)
+$file = $folder.ParseName($name)
+$item = $file.GetLink
+[string]$icon = ''
+$index = $item.GetIconLocation([ref]$icon)
+$details = @($item.Path, [string]$file.ExtendedProperty('System.Link.Arguments'),
+             $icon, $index, $item.WorkingDirectory, $item.Description)
+$item.Arguments = '--volume=40'
+$item.Save()
+if ($folder.ParseName($name).GetLink.Arguments -ne '--volume=40') { throw 'Shortcut edit was not saved' }
+ConvertTo-Json -InputObject $details -Compress
+'''
+
 
 @unittest.skipUnless(os.name == 'nt', 'Requires the Windows desktop toolchain')
 class StandardShell(unittest.TestCase):
@@ -120,8 +139,9 @@ class StandardShell(unittest.TestCase):
         compile_probe(cls.launcher, sources)
 
     def probe_action(self, action, *options, expected=0):
-        status = subprocess.run([self.probe, action, *options], cwd=self.root, timeout=15).returncode
         error = self.root / 'error.txt'
+        error.unlink(missing_ok=True)
+        status = subprocess.run([self.probe, action, *options], cwd=self.root, timeout=15).returncode
         self.assertEqual(status, expected, error.read_text(encoding='utf-8') if error.exists() else '')
 
     def test_bundled_launcher_is_bound_to_the_pinned_player_and_current_source(self):
@@ -206,27 +226,28 @@ class StandardShell(unittest.TestCase):
                                   ('nested-portable', 'legacy-portable'), ('legacy-portable', 'nested-portable'),
                                   ('flat-portable', 'nested-portable')):
             with self.subTest(mode=mode):
-                self.check_shortcut(mode, alternative)
+                link = self.root / 'staged.lnk'
+                try:
+                    self.check_shortcut(link, mode, alternative)
+                finally:
+                    link.unlink(missing_ok=True)
 
-    def check_shortcut(self, mode, alternative):
-        link = self.root / 'staged.lnk'
+    def check_shortcut(self, link, mode, alternative):
         self.probe_action('link', mode)
         original = link.read_bytes()
         self.probe_action('link', mode, expected=92)
         self.assertEqual(link.read_bytes(), original)
-        read = ("$item=(New-Object -ComObject WScript.Shell).CreateShortcut($env:PROBE_LINK);"
-                "[IO.File]::WriteAllText('read.json', (ConvertTo-Json @($item.TargetPath, $item.Arguments, "
-                "$item.IconLocation, $item.WorkingDirectory, $item.Description)));"
-                "$item.Arguments='--volume=40'; $item.Save()")
-        subprocess.run([powershell_path(), '-NoProfile', '-NonInteractive', '-Command', read],
-                       cwd=self.root, env=dict(os.environ, PROBE_LINK=str(link)), timeout=15,
-                       creationflags=subprocess.CREATE_NO_WINDOW, check=True)
-        target, args, icon, workdir, description = json.loads((self.root / 'read.json').read_text(encoding='utf-8-sig'))
+        result = subprocess.run([powershell_path(), '-NoProfile', '-NonInteractive', '-Command', READ_AND_EDIT_SHORTCUT],
+                                cwd=self.root, env=dict(os.environ, PROBE_LINK=str(link)), timeout=15,
+                                creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True,
+                                encoding='utf-8', errors='replace')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        target, args, icon, index, workdir, description = json.loads(result.stdout)
         pending = self.root / 'not yet installed'
         player = pending / ('mpvnet.exe' if mode == 'flat-portable' else 'player/mpvnet.exe')
         legacy = mode.startswith('legacy')
         expected = pending / 'KitPlayerLaunch.exe' if legacy else player
-        self.assertEqual((Path(target), Path(workdir), Path(icon.rsplit(',', 1)[0])), (expected, expected.parent, player))
+        self.assertEqual((Path(target), Path(workdir), Path(icon), index), (expected, expected.parent, player, 0))
         if legacy:
             decoded = [Path(base64.b64decode(s).decode()) for s in args.split()]
             self.assertEqual(decoded, [player, player.parent / 'portable_config'])
@@ -261,7 +282,6 @@ class StandardShell(unittest.TestCase):
             self.probe_action('matches', mode, expected=1)
         link.write_bytes(original + b'\x00')
         self.probe_action('matches', mode, expected=1)
-        link.unlink()
 
     def check_launch(self, command, args):
         capture = self.player.parent / 'capture.txt'
