@@ -23,6 +23,7 @@ python -B dev-tools/run-tests.py --profile core --suite network
 | WPF 安装器、便携 ZIP、标准安装、加装及便携维护事务、Windows 外壳 | `--suite installer` | Windows PowerShell、Git（含 0.7.0/M5 固定历史）、本地 .NET 10 SDK 与 Framework 4.7.2 引用程序集。合成附件和外壳计划 |
 | 旧 PowerShell 安装路径、旧版备份、旧收据维护、兼容窗口及旧启动入口 | `--suite installer-legacy` | 原 `install` 组的全部条件（见下文），并需 PATH 中的 powershell.exe 与 .NET Framework（含系统 csc）以执行旧启动和隐藏窗口检查 |
 | 常用设置、快捷键、用户配置保存及设置窗口 | `--suite settings` | Lua 5.1、Windows PowerShell（含 PATH）与 Framework/WPF 运行环境。合成存储和隐藏窗口 |
+| 升级 mpv.net、调整快捷键动作目录或修改命令快照 | [上游快捷键对照](#上游快捷键对照) | 需对应版本的 `InputHelp.cs` 和 Lua 5.1。合并前必须确认对照用例实际通过 |
 | 网页接手、粘贴输入和返回网页 | `--suite web-handoff` | Lua 5.1、Git、Windows PowerShell、系统 csc、本地 .NET 10 SDK 与 Framework 4.7.2 引用程序集。浏览器部分单独运行 |
 | 网络选轨、回到网页、直播重进、点播恢复、在线队列及相关控制栏行为 | `--suite network` | 已有 Lua 5.1 共享库。使用合成站点响应与调用替身 |
 | 重载时的媒体身份、暂停、标记和断点恢复 | `--suite playback-core` | 已有宿主的 libmpv。生成静音样片，断流用例只监听本机回环地址 |
@@ -30,6 +31,22 @@ python -B dev-tools/run-tests.py --profile core --suite network
 | 截图导出、播放列表、设置及其他 Windows helper 的全部回归 | `--profile helpers` | Windows PowerShell、Git 与固定旧发行历史、本地 .NET 10 SDK、Framework 4.7.2 引用程序集。Playlist 专用 libmpv 和证据目录 |
 
 执行器先预检所选测试需要的条件，再运行测试。缺少必要条件、失败或意外跳过都会返回非零。返回零只表示此次所选测试通过。末尾摘要列出本次组及场景组合、执行、失败、跳过数量及原因。新增测试类必须归入一组，发现遗漏、重复归组或场景组合引用无效测试类时入口会停止。
+
+### 上游快捷键对照
+
+升级 mpv.net 时，取目标版本对应提交的 `src/MpvNet/InputHelp.cs`。只调整快捷键动作目录或命令快照时，使用当前锁定的播放器版本，可从[原生命令快照](fixtures/native-menu.json)的 `source` 字段找到对应源码。不要直接取上游默认分支的最新版。
+
+将示例路径换成本机已有文件的绝对路径，在仓库根目录运行以下命令。
+
+```powershell
+$env:MPVNET_TEST_LUA51 = 'C:/path/to/lua51.dll'
+$env:MPVNET_NATIVE_INPUT_HELP = 'C:/path/to/mpv.net/src/MpvNet/InputHelp.cs'
+python -B dev-tools/run-tests.py --profile core --profile lua
+```
+
+确认整组通过，且 [`test_native_snapshot_matches_cached_upstream_getdefaults`](test_user_shortcuts.py) 显示 `ok`。日常 CI 允许该项跳过，但 `skipped` 不能作为本次维护的通过依据。在验收记录中写明 mpv.net 版本、上游提交号和对照结果。
+
+这项测试比较上游默认命令集合与仓库记录的菜单命令及纯键盘命令。若有差异，先核实命令增删、改名或源码格式变化，再按需更新快照、来源和动作映射，重新运行检查。升级时还要人工比较新旧版本的默认按键，命令不变时仅改键位不会触发此项失败。
 
 ### 标准安装、加装与便携安装
 
@@ -159,7 +176,7 @@ helpers 全组也需要 Git 的固定旧发行历史（见安装回归）、本�
 | 可选条件 | 用例／作用 |
 | --- | --- |
 | `MPVNET_TEST_MEDIAINFO` | `MediaInfoDataTests.test_native_report_matches_default_mediainfo_inform` 使用已有的 MediaInfo.dll 对照原生报告 |
-| `MPVNET_NATIVE_INPUT_HELP` | `UserShortcuts.test_native_snapshot_matches_cached_upstream_getdefaults`；指定已有上游 `InputHelp.cs`，对照固定命令快照 |
+| `MPVNET_NATIVE_INPUT_HELP` | 指定已有的 `InputHelp.cs`。日常可省略，升级 mpv.net、调整快捷键动作目录或修改命令快照时按[上游快捷键对照](#上游快捷键对照)执行 |
 | `MPVNET_TEST_FFMPEG` | `CaptureOutputs.test_real_encoders_save_only_selected_file_and_remove_intermediate`、`test_commit_and_clipboard_failure_leave_existing_files_untouched`；指定已有 FFmpeg，执行短合成视频编码，使用 NoClipboard |
 | `MPVNET_TEST_PLAYLIST_WINDOWS=1` | `PlaylistWindow.test_owned_window_visible_edges`；短暂显示自有窗口，检查跟随和边缘位置 |
 

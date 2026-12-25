@@ -127,7 +127,7 @@ python -B dev-tools/run-tests.py --profile core --profile lua --suite installer
 
 工作流检出完整历史，使用 Windows 镜像中的 .NET 10 SDK 和 .NET Framework 4.7.2 引用程序集。它核对 [Lua 5.1.5 官方源码](https://www.lua.org/ftp/)的 SHA-256 后，用 MSVC 临时编译测试 DLL。编译时用 `/MT` 静态链接 C 运行库，避免 Python 的区域设置影响 Lua 对 UTF-8 字节的分类。本地若遇到中文被误判为控制字符，可按工作流中的命令重建测试 DLL。
 
-CI 未提供上游 `InputHelp.cs`，允许跳过对应的快捷键快照对照。其余检查若缺少必要条件，工作流会失败。
+日常 CI 会检查仓库内的命令快照、默认按键和快捷键映射，允许跳过需要上游 `InputHelp.cs` 的源码对照。升级 mpv.net、调整快捷键动作目录或修改命令快照时，合并前必须另行完成[上游快捷键对照](tests/README.md#上游快捷键对照)，记录上游提交号和检查结果。
 
 CI 只运行上述回归，不构建或发布正式发行件。涉及真实播放、系统登记或窗口交互的改动仍需按场景另行验收。
 
@@ -166,7 +166,7 @@ python -B dev-tools/build-portable-release.py --upstream D:/Inputs/mpv.net-v7.1.
 
 FFmpeg 命令行程序由 [构建脚本](dev-tools/build-ffmpeg.sh) 从固定的 FFmpeg、x264、libwebp、dav1d 和 zlib 源码在 Linux 上交叉编译。将记录中的五个源码压缩包放在同一目录，准备 x86_64 MinGW-w64 GCC、NASM、Meson、Ninja、pkg-config 和 make 后，运行 `bash dev-tools/build-ffmpeg.sh <源码目录> <全新输出目录>`。脚本不下载依赖。将产出的 `ffmpeg.exe` 放到附件目录。更新脚本或附件后，应核对本地 H.264、HEVC、AV1 输入、MP4 和动图输出及字幕转 LRC，再同步版本、摘要及原文许可。
 
-更换播放器版本时，一并核对宿主及其内置依赖的版本。在 `licenses/` 保存对应版本的许可和第三方声明，在 `dev-tools/package-map.json` 的 `portable.files` 中登记随完整 EXE 交付的原文及来源。
+更换播放器版本时，核对宿主及其内置依赖的版本，用目标版本的 `InputHelp.cs` 完成[上游快捷键对照](tests/README.md#上游快捷键对照)，并人工复核默认按键的变化。在 `licenses/` 保存对应版本的许可和第三方声明，在 `dev-tools/package-map.json` 的 `portable.files` 中登记随完整 EXE 交付的原文及来源。
 
 网页播放适配器的源码在 `src/web-player/WebPlayer.cs`。播放器版本或适配器源码改变时，用 `python -B dev-tools/web_player_build.py --output D:/Builds/web-player-check` 在全新目录重建，把输出的 `KitWebPlayer.exe` 复制到 `tools/`。完整包构建会同时校验源码与目标播放器的摘要。
 
