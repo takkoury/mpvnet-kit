@@ -12,6 +12,7 @@
 namespace danmaku {
 
 struct Style {
+    std::string family;
     double scale = 1, opacity = .95, fraction = .25;
     double scrolling = 10, fixed = 5;
     bool scroll = true, still = true, color = true;

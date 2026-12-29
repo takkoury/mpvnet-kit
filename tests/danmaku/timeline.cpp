@@ -14,6 +14,9 @@ int main() {
                               "1\t7\t0\t25\t[]\n2\t3\t45\t18\t逆向\n");
     assert(events.size() == 2 && events[0].text == "滚动" && events[1].mode == 3);
     Style style;
+    Style another = style;
+    another.family = "楷体";
+    assert(style != another);  // A new family invalidates the layout at the same size.
     style.color = false;
     assert(events[0].enabled(style) && !events[1].enabled(style));
     style.scroll = false;

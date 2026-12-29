@@ -393,7 +393,12 @@ public sealed partial class SettingsEditor : Window
             var title = new Label { Content = f.Label, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) }; row.Children.Add(title);
             Control input; FrameworkElement control;
             if (f.Id == "slang" || f.Id == "alang") { control = LanguageControl(field, out input); }
-            else if (f.Id == "sub-font") { var font = Button(FontLabel(f.Text), delegate { FontPicker(field); }); font.HorizontalContentAlignment = HorizontalAlignment.Left; font.Margin = new Thickness(0); control = input = font; }
+            else if (IsFontField(f.Id)) {
+                var font = Button("", delegate { FontPicker(field); });
+                font.Content = new TextBlock { Text = FontButtonLabel(f), TextTrimming = TextTrimming.CharacterEllipsis };
+                font.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                font.Margin = new Thickness(0); control = input = font;
+            }
             else if (f.Kind == "boolean") {
                 var toggle = new CheckBox { Content = "", IsChecked = f.Text == "true", VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(8,0,0,0) };
                 toggle.Style = (Style)FindResource("SettingsSwitch"); toggle.Checked += delegate { if (!syncing) EditField(field,"true",true); }; toggle.Unchecked += delegate { if (!syncing) EditField(field,"false",true); }; control = input = toggle;
@@ -460,6 +465,8 @@ public sealed partial class SettingsEditor : Window
     }
     static string DetailValue(SettingsDraft.Field f, object value)
     {
+        if (f.Id == DanmakuFont && SettingsDraft.Text(value) == "sans-serif") return "独立弹幕用微软雅黑，兼容模式沿用原配置";
+        if (IsFontField(f.Id)) return FontCaption(f, SettingsDraft.Text(value));
         if (f.Kind == "number") return DisplayField(f, value);
         if (f.Kind == "boolean" && value is bool) return (bool)value ? "开启" : "关闭";
         if (f.Kind == "choice") foreach (var raw in f.Choices) { var choice = UserPreferencesStorage.Object(raw); if (SettingsDraft.Text(SettingsDraft.Value(choice, "value")) == SettingsDraft.Text(value)) return SettingsDraft.Str(choice, "label"); }
@@ -486,6 +493,8 @@ public sealed partial class SettingsEditor : Window
         if (saving) return;
         if (field.Text == text && (!forceOverride || field.Override)) return;
         model.Edit(field.Id, text); localError = "";
+        if (field.Id == "danmaku.renderer" && editors.ContainsKey(DanmakuFont))
+            RefreshFontButton(DanmakuFont);
         object value;
         if (field.Previewable && model.TryValue(field, out value)) Preview(field);
         UpdateSubtitleExample(); Refresh();
@@ -598,6 +607,11 @@ public sealed partial class SettingsEditor : Window
         saving = true; pendingPage = page; pendingRevision = model.Revisions[page]; pendingSerial = serial; saveStarted = DateTime.UtcNow; localError = "";
         Action("save", pendingRevision, page, json.Serialize(values)); Refresh();
     }
+    void RefreshFontButton(string id)
+    {
+        var button = (Button)editors[id];
+        ((TextBlock)button.Content).Text = FontButtonLabel(model.Fields[id]);
+    }
     void SyncInputs()
     {
         syncing = true;
@@ -607,7 +621,7 @@ public sealed partial class SettingsEditor : Window
             else if (item.Value is ComboBox) SelectChoice((ComboBox)item.Value, model.Fields[item.Key]);
             else if (item.Value is Slider) SetSlider((Slider)item.Value, model.Fields[item.Key]);
             else if (item.Value is CheckBox) ((CheckBox)item.Value).IsChecked = model.Fields[item.Key].Text == "true";
-            else if (item.Key == "sub-font") ((Button)item.Value).Content = FontLabel(model.Fields[item.Key].Text);
+            else if (IsFontField(item.Key)) RefreshFontButton(item.Key);
             else if (languageLists.ContainsKey(item.Key)) RefreshLanguages(model.Fields[item.Key]);
             UpdateFieldDetails(item.Value, model.Fields[item.Key]);
         }
@@ -1013,6 +1027,8 @@ public sealed partial class SettingsEditor : Window
             revisions = model.Revisions, can_save = save.IsEnabled, saving = saving, notice = notice.Text,
             preview_visible = subtitleExample != null || danmakuSample != null || previewPane.Visibility == Visibility.Visible, display_requested = displayRequested,
             danmaku_size = danmakuSample == null ? 0 : danmakuSample.FontSize, danmaku_opacity = danmakuSample == null ? 0 : danmakuSample.Opacity,
+            danmaku_font = danmakuSample == null ? "" : danmakuSample.FontFamily.Source,
+            font_buttons = editors.Where(x => IsFontField(x.Key)).ToDictionary(x => x.Key, x => ((TextBlock)((Button)x.Value).Content).Text),
             full_preview = fullPreview, scale_labels = scaleValues.ToDictionary(x => x.Key, x => x.Value.Text),
             editor_types = editors.ToDictionary(x => x.Key, x => x.Value.GetType().Name),
             field_details = editors.ToDictionary(x => x.Key, x => {

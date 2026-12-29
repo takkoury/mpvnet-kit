@@ -51,6 +51,8 @@ def complete_state():
     for key, label, default, low, high, step in (('area', '显示区域', .25, .1, 1, .05),
             ('opacity', '不透明度', .95, .1, 1, .05), ('scale', '弹幕字号', 1, .5, 2, .05),
             ('speed', '滚动速度', 1, .5, 2, .1)):
+        if key == 'scale':
+            add('danmaku.font', 'danmaku', '弹幕字体', 'string', 'sans-serif', 'preview', section='观看效果')
         add('danmaku.' + key, 'danmaku', label, 'number', default, 'preview', display='percent',
             min=low, max=high, slider_min=low, slider_max=high, step=step, section='观看效果')
     add('danmaku.protect', 'danmaku', '防挡字幕', 'boolean', True, 'preview', section='观看效果')
@@ -521,7 +523,7 @@ class SettingsWindow(unittest.TestCase):
             'subtitles': {'slang': 'Button', 'sub-visibility': 'CheckBox', 'sub-font': 'Button', 'sub-pos': 'SettingsSlider'},
             'danmaku': {'danmaku.autoplay': 'CheckBox', 'danmaku.renderer': 'ComboBox', 'danmaku.area': 'SettingsSlider',
                         'danmaku.opacity': 'SettingsSlider', 'danmaku.scale': 'SettingsSlider', 'danmaku.speed': 'SettingsSlider',
-                        'danmaku.advanced': 'CheckBox'},
+                        'danmaku.font': 'Button', 'danmaku.advanced': 'CheckBox'},
             'audio': {'alang': 'Button', 'volume': 'SettingsSlider', 'mute': 'CheckBox', 'audio.default-mode': 'ComboBox'},
             'window': {'fullscreen': 'CheckBox', 'ontop': 'CheckBox'},
             'controlbar': {'modernz.hidetimeout': 'SettingsSlider', 'modernz.keeponpause': 'ComboBox', 'modernz.timems': 'CheckBox'},
@@ -563,6 +565,55 @@ class SettingsWindow(unittest.TestCase):
         self.assertEqual(data['danmaku_size'], 26)
         self.assertEqual(data['danmaku_opacity'], .95)
         self.assertTrue(data['navigation_fits'])
+
+    def test_danmaku_picker_uses_the_selected_family_in_the_sample_and_owns_only_its_page(self):
+        steps = [dict(op='page', page='danmaku'), dict(op='invoke-control', name='弹幕字体'),
+                 dict(op='picker-query', text='Arial')]
+        choices = self.run_window(steps, complete_state(), width=760, height=600, render=True)
+        self.assertEqual(choices['picker_items'][0], 'Arial')
+        self.assertNotIn('Segoe UI', choices['picker_items'])
+        self.assertEqual(choices['sent'], [])
+        self.assertEqual(choices['dirty_pages'], [])
+        selected = steps + [dict(op='invoke-control', name='Arial')]
+        data = self.run_window(selected, complete_state())
+        self.assertEqual(data['dirty_pages'], ['danmaku'])
+        self.assertEqual(data['danmaku_font'], 'Arial')
+        self.assertEqual(data['font_buttons']['danmaku.font'], 'Arial')
+        self.assertEqual(data['drafts']['sub-font'], dict(text='sans-serif', overridden=False))
+        self.assertEqual(data['sent'], [['script-message-to', 'user_settings', 'preview', TOKEN, 'danmaku.font', '"Arial"']])
+        reverted = self.run_window(selected + [dict(op='undo')], complete_state())
+        self.assertEqual(reverted['dirty_pages'], [])
+        self.assertEqual(reverted['danmaku_font'], choices['danmaku_font'])
+
+    def test_danmaku_font_reset_restores_inherited_value_and_does_not_edit_subtitles(self):
+        state = complete_state()
+        field = next(f for f in state['fields'] if f['id'] == 'danmaku.font')
+        field.update(default='Arial', saved='Segoe UI', effective='Segoe UI', has_override=True)
+        steps = [dict(op='page', page='danmaku'), dict(op='invoke-control', name='弹幕字体'),
+                 dict(op='invoke-control', name='默认（Arial）')]
+        data = self.run_window(steps, state)
+        self.assertEqual(data['danmaku_font'], 'Arial')
+        self.assertEqual(data['drafts']['danmaku.font'], dict(text='Arial', overridden=False))
+        self.assertEqual(data['sent'][-1][4:], ['danmaku.font', 'null'])
+        self.assertEqual(data['dirty_pages'], ['danmaku'])
+        self.assertEqual(data['drafts']['sub-font']['text'], 'sans-serif')
+
+    def test_uninstalled_danmaku_family_preserves_the_saved_name(self):
+        state = complete_state()
+        missing = 'mpvnet-test-absent-family-7c4916'
+        field = next(f for f in state['fields'] if f['id'] == 'danmaku.font')
+        field.update(saved=missing, effective=missing, has_override=True)
+        data = self.run_window([dict(op='page', page='danmaku')], state)
+        self.assertIn('未安装', data['font_buttons']['danmaku.font'])
+        self.assertNotEqual(data['danmaku_font'], missing)
+        self.assertEqual(data['drafts']['danmaku.font'], dict(text=missing, overridden=True))
+        self.assertEqual(data['dirty_pages'], [])
+
+    def test_danmaku_font_caption_follows_inherited_ass_mode(self):
+        data = self.run_window([dict(op='choose', id='danmaku.renderer', index=2)], complete_state())
+        self.assertEqual(data['font_buttons']['danmaku.font'], '默认（沿用兼容模式配置）')
+        self.assertEqual(data['drafts']['danmaku.font'], dict(text='sans-serif', overridden=False))
+        self.assertEqual([args[4] for args in data['sent'] if args[2] == 'preview'], ['danmaku.renderer'])
 
     def test_startup_audio_mode_has_option_guidance_and_saves_without_preview(self):
         field = 'audio.default-mode'

@@ -23,6 +23,7 @@ struct Command {
         value.serial = int(id);
         value.file = node.field("file").string();
         auto& s = value.style;
+        s.family = node.field("font").string();
         s.scale = std::clamp(node.field("scale").number(1), .5, 2.);
         s.fraction = std::clamp(node.field("area").number(.25), .1, 1.);
         s.opacity = std::clamp(node.field("opacity").number(.95), 0., 1.);

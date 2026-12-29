@@ -30,6 +30,12 @@ function track.available()
     return not id or (owned and id == owned.id) or false
 end
 
+local function restore_override(state)
+    if mp.get_property_native('secondary-sub-ass-override') == false then
+        mp.set_property_native('secondary-sub-ass-override', state.override)
+    end
+end
+
 function track.detach()
     if not owned then return end
     local old = owned
@@ -42,9 +48,7 @@ function track.detach()
                 if mp.get_property_native('secondary-sub-visibility') == true then
                     mp.set_property_native('secondary-sub-visibility', old.visibility)
                 end
-                if mp.get_property_native('secondary-sub-ass-override') == false then
-                    mp.set_property_native('secondary-sub-ass-override', old.override)
-                end
+                restore_override(old)
             end
             if mp.get_property_number('current-tracks/sub/id') ~= old.id then
                 mp.commandv('sub-remove', old.id)
@@ -75,14 +79,22 @@ function track.attach(path, reloadable)
         if not before[row.id] and matches(row, path) then state.id = row.id; break end
     end
     if not state.id then return false, '弹幕加载失败' end
+    local selected = secondary()
+    if selected and selected ~= state.id then
+        mp.commandv('sub-remove', state.id)
+        return false, '次字幕已占用，无法加载弹幕'
+    end
+    -- Changing the override after selection can discard the first active
+    -- ASS event on a paused font preview. Set it before mpv reads the track.
+    mp.set_property_native('secondary-sub-ass-override', false)
     mp.set_property_native('secondary-sid', state.id)
     if secondary() ~= state.id then
+        if not secondary() then restore_override(state) end
         mp.commandv('sub-remove', state.id)
         return false, '弹幕加载失败'
     end
     owned = state
     if reloadable then mp.set_property_native(marker, state.id) end
-    mp.set_property_native('secondary-sub-ass-override', false)
     mp.set_property_native('secondary-sub-visibility', true)
     return true
 end

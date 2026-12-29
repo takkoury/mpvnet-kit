@@ -87,19 +87,69 @@ public sealed partial class SettingsEditor
             EditField(field, field.Text.Length == 0 ? value : field.Text + "," + value); RefreshLanguages(field);
         });
     }
+    const string DanmakuFont = "danmaku.font";
+    const string DefaultDanmakuFont = "Microsoft YaHei";
+    static bool IsFontField(string id) { return id == "sub-font" || id == DanmakuFont; }
     static string FontLabel(string value)
     {
         if (String.IsNullOrEmpty(value) || value == "sans-serif") return "默认字体";
         try { var family = new FontFamily(value); var key = System.Windows.Markup.XmlLanguage.GetLanguage("zh-cn"); return family.FamilyNames.ContainsKey(key) ? family.FamilyNames[key] : family.Source; }
         catch { return value; }
     }
+    // Resolve only local families. A portable copy may retain a preference
+    // for a font not installed here. Keep its name until the user changes it.
+    static readonly Lazy<Dictionary<string, FontFamily>> LocalFonts =
+        new Lazy<Dictionary<string, FontFamily>>(delegate {
+            var families = new Dictionary<string, FontFamily>(StringComparer.OrdinalIgnoreCase);
+            foreach (var family in Fonts.SystemFontFamilies) {
+                families[family.Source] = family;
+                foreach (string alias in family.FamilyNames.Values)
+                    if (!families.ContainsKey(alias)) families.Add(alias, family);
+            }
+            return families;
+        });
+    static FontFamily DanmakuFamily(string name)
+    {
+        if (String.IsNullOrEmpty(name) || name == "sans-serif") name = DefaultDanmakuFont;
+        FontFamily family;
+        return LocalFonts.Value.TryGetValue(name, out family) ? family : null;
+    }
+    static string FontCaption(SettingsDraft.Field field, string name)
+    {
+        if (field.Id != DanmakuFont) return FontLabel(name);
+        var family = DanmakuFamily(name);
+        return family != null ? FontLabel(family.Source) : name + "（未安装）";
+    }
+    string FontButtonLabel(SettingsDraft.Field field)
+    {
+        if (field.Id == DanmakuFont && !field.Override) return DefaultDanmakuLabel(field);
+        return FontCaption(field, field.Text);
+    }
+    string DefaultDanmakuLabel(SettingsDraft.Field field)
+    {
+        string name = SettingsDraft.Text(field.Default);
+        SettingsDraft.Field renderer;
+        if (name == "sans-serif" && model.Fields.TryGetValue("danmaku.renderer", out renderer) && renderer.Text == "ass")
+            return "默认（沿用兼容模式配置）";
+        return "默认（" + FontCaption(field, name) + "）";
+    }
     void FontPicker(SettingsDraft.Field field)
     {
-        var fonts = new List<KeyValuePair<string,string>> { new KeyValuePair<string,string>("sans-serif", "默认字体") };
-        fonts.AddRange(Fonts.SystemFontFamilies.Select(f => new KeyValuePair<string,string>(f.Source, FontLabel(f.Source))).OrderBy(f => f.Value, StringComparer.CurrentCultureIgnoreCase));
-        ShowPicker("选择字幕字体", "搜索本机字体", fonts, true, value => { EditField(field, value); SyncInputs(); });
+        bool danmaku = field.Id == DanmakuFont;
+        string baseline = SettingsDraft.Text(field.Default);
+        var fonts = new List<KeyValuePair<string,string>> {
+            new KeyValuePair<string,string>(danmaku ? "" : "sans-serif",
+                danmaku ? DefaultDanmakuLabel(field) : "默认字体")
+        };
+        fonts.AddRange(Fonts.SystemFontFamilies.Where(f => !danmaku || !f.Source.Contains(","))
+            .Select(f => new KeyValuePair<string,string>(f.Source, FontLabel(f.Source)))
+            .OrderBy(f => f.Value, StringComparer.CurrentCultureIgnoreCase));
+        ShowPicker(danmaku ? "选择弹幕字体" : "选择字幕字体", "搜索本机字体", fonts, true, value => {
+            if (danmaku && value.Length == 0) Inherit(field);
+            else { EditField(field, value, danmaku); SyncInputs(); }
+        }, danmaku ? DanmakuFamily(baseline) ?? new FontFamily(DefaultDanmakuFont) : null);
     }
-    void ShowPicker(string title, string placeholder, IEnumerable<KeyValuePair<string,string>> choices, bool fontPreview, Action<string> selected)
+    void ShowPicker(string title, string placeholder, IEnumerable<KeyValuePair<string,string>> choices, bool fontPreview, Action<string> selected, FontFamily inheritedFont = null)
     {
         var panel = new StackPanel(); panel.Children.Add(new TextBlock { Text = title, FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 16) });
         var box = new TextBox { Height = 36, Tag = placeholder, Style = (Style)FindResource("SearchBox"), Margin = new Thickness(0, 0, 0, 10) };
@@ -109,10 +159,18 @@ public sealed partial class SettingsEditor
         var items = choices.ToArray();
         Action fill = delegate {
             list.Items.Clear(); string query = box.Text.Trim();
-            foreach (var pair in items.Where(x => Matches(x.Key + " " + x.Value, query))) {
+            var matches = items.Where(x => Matches(x.Key + " " + x.Value, query));
+            if (fontPreview && query.Length > 0)
+                matches = matches.OrderByDescending(x => String.Equals(x.Key, query, StringComparison.OrdinalIgnoreCase)
+                    || String.Equals(x.Value, query, StringComparison.OrdinalIgnoreCase));
+            foreach (var pair in matches) {
                 var item = pair; var line = new Grid(); line.ColumnDefinitions.Add(new ColumnDefinition()); line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 line.Children.Add(new TextBlock { Text = item.Value, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
-                if (fontPreview) { var sample = new TextBlock { Text = "字 Aa", FontSize = 17, Margin = new Thickness(16, 0, 0, 0), FontFamily = new FontFamily(item.Key == "sans-serif" ? "Microsoft YaHei UI" : item.Key) }; Grid.SetColumn(sample, 1); line.Children.Add(sample); }
+                if (fontPreview) {
+                    var family = item.Key.Length == 0 ? inheritedFont : new FontFamily(item.Key == "sans-serif" ? "Microsoft YaHei UI" : item.Key);
+                    var sample = new TextBlock { Text = "字 Aa", FontSize = 17, Margin = new Thickness(16, 0, 0, 0), FontFamily = family };
+                    Grid.SetColumn(sample, 1); line.Children.Add(sample);
+                }
                 var choice = Button("", delegate { CloseOverlay(); selected(item.Key); }); choice.Content = line; choice.HorizontalContentAlignment = HorizontalAlignment.Stretch; choice.Background = Brushes.Transparent; choice.BorderThickness = new Thickness(0); choice.Margin = new Thickness(0); choice.Padding = new Thickness(10, 8, 10, 8);
                 System.Windows.Automation.AutomationProperties.SetName(choice, item.Value); list.Items.Add(choice);
             }
@@ -178,19 +236,21 @@ public sealed partial class SettingsEditor
     FrameworkElement DanmakuExample()
     {
         danmakuSample = new TextBlock {
-            Text = "刚好赶上日落", FontFamily = new FontFamily("Microsoft YaHei"), FontWeight = FontWeights.Medium,
+            Text = "刚好赶上日落", FontFamily = new FontFamily(DefaultDanmakuFont), FontWeight = FontWeights.Medium,
             Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 3, ShadowDepth = 1 }
         };
         return DanmakuRow(new Border { Child = danmakuSample, Height = 78,
-            Background = Brush("#24282B"), ClipToBounds = true, Margin = new Thickness(0, 0, 0, 8),
-            ToolTip = "示例展示独立弹幕的字号和不透明度。播放时可在视频上预览实际效果。" });
+            Background = Brush("#24282B"), ClipToBounds = true, Margin = new Thickness(0, 0, 0, 4),
+            ToolTip = "示例展示独立弹幕的字体、字号和不透明度。播放时可在视频上预览实际效果。" });
     }
     void UpdateDanmakuExample()
     {
         if (danmakuSample == null) return;
         SettingsDraft.Field field;
         double value;
+        if (model.Fields.TryGetValue(DanmakuFont, out field))
+            danmakuSample.FontFamily = DanmakuFamily(field.Text) ?? DanmakuFamily(DefaultDanmakuFont) ?? FontFamily;
         if (model.Fields.TryGetValue("danmaku.scale", out field) && Double.TryParse(field.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && value > 0)
             danmakuSample.FontSize = 26 * Math.Max(.5, Math.Min(2, value));
         if (model.Fields.TryGetValue("danmaku.opacity", out field) && Double.TryParse(field.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && value >= 0)
@@ -202,6 +262,7 @@ public sealed partial class SettingsEditor
             case "danmaku.autoplay": return "播放时可临时切换弹幕。新开播放器后再按此设置显示。\n";
             case "danmaku.renderer": return "独立弹幕保持固定字号，无法启用时尝试用次字幕显示。\n";
             case "danmaku.area": return "从画面顶部向下计算。空间不足时减少同时显示的弹幕。\n";
+            case DanmakuFont: return "选择本机字体，仅影响弹幕。兼容模式默认沿用原来的字体配置。\n";
             case "danmaku.speed": return "100% 时约 10 秒滚过画面。数值越大越快，随播放倍速变化。\n";
             case "danmaku.protect": return "为字幕留出画面底部 25%，不影响按指定位置显示的高级弹幕。\n";
             case "danmaku.still": return "显示顶部和底部的固定弹幕。\n";

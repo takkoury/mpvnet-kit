@@ -53,6 +53,24 @@ class Composition {
     std::map<size_t, Active> visible;
     size_t pixels = 0;
 
+    // A saved family can be missing after a portable installation is moved.
+    // Resolve names only in DirectWrite's local collection, never as paths.
+    std::wstring familyName() const {
+        constexpr wchar_t fallback[] = L"Microsoft YaHei";
+        const auto& name = style.family;
+        if (name.empty() || name.size() > 512 || name == "Microsoft YaHei") return fallback;
+        wchar_t wide[513]{};
+        if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, name.data(), int(name.size()), wide, 512))
+            return fallback;
+        ComPtr<IDWriteFontCollection> system;
+        UINT32 index = 0;
+        BOOL found = FALSE;
+        if (FAILED(writer->GetSystemFontCollection(&system)) ||
+            FAILED(system->FindFamilyName(wide, &index, &found)) || !found)
+            return fallback;
+        return wide;
+    }
+
     Label measure(std::string_view text) {
         wchar_t buffer[768];
         int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), int(text.size()),
@@ -174,17 +192,19 @@ public:
     int height() const { return rowHeight; }
     void layout(Bounds b, const Style& options) {
         if (b == area && style == options) return;
-        bool fontChanged = b.dpi != area.dpi || style.scale != options.scale;
+        bool fontChanged = b.dpi != area.dpi || style.scale != options.scale || style.family != options.family;
         area = b;
         style = options;
         if (fontChanged) {
             font.Reset();
             float factor = area.pixels() * float(style.scale);
-            check(writer->CreateTextFormat(L"Microsoft YaHei", nullptr, DWRITE_FONT_WEIGHT_MEDIUM,
+            check(writer->CreateTextFormat(familyName().c_str(), nullptr, DWRITE_FONT_WEIGHT_MEDIUM,
                   DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 26.f * factor, L"zh-CN", &font));
             check(font->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP));
             pad = std::ceil(2.3f * factor);
-            rowHeight = measure("弹幕").h;
+            // Include Latin glyphs as well as Chinese fallback metrics for
+            // families that cover only one of the two scripts.
+            rowHeight = measure("弹幕Ag").h;
             if (rowHeight <= 0) throw std::runtime_error("metrics");
         }
         top = std::ceil(4.f * area.pixels());

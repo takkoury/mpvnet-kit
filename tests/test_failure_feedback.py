@@ -366,6 +366,37 @@ eq(commands[#commands][1],'sub-remove');eq(commands[#commands][2],7);events['end
 for _,text in ipairs(messages) do assert(text~='弹幕已加载') end
 """)
 
+    def test_ass_preview_selects_with_native_styles_and_restores_after_dismissal(self):
+        self.run_case("""
+file_meta={is_file=true};properties['secondary-sid']='no'
+properties['secondary-sub-ass-override']='strip';properties['secondary-sub-visibility']=false
+local set=mp.set_property_native
+mp.set_property_native=function(name,value)
+    if name=='secondary-sid' and value==7 then eq(properties['secondary-sub-ass-override'],false) end
+    return set(name,value)
+end
+Danmaku_process('123');callback(true,{status=0,stdout='KitDanmaku/1 7 0 0 0 0 7'})
+eq(properties['secondary-sid'],7)
+Danmaku_toggle()
+eq(properties['secondary-sid'],'no');eq(properties['secondary-sub-ass-override'],'strip')
+eq(properties['secondary-sub-visibility'],false)
+""")
+
+    def test_late_secondary_assignment_stops_ass_before_any_style_change(self):
+        self.run_case("""
+file_meta={is_file=true};properties['secondary-sid']='no'
+properties['secondary-sub-ass-override']='strip';properties['secondary-sub-visibility']=false
+local command=mp.commandv
+mp.commandv=function(name,...)
+    if name=='sub-add' then properties['secondary-sid']='4' end
+    return command(name,...)
+end
+Danmaku_process('123');callback(true,{status=0,stdout='KitDanmaku/1 7 0 0 0 0 7'})
+eq(properties['secondary-sid'],'4');eq(properties['secondary-sub-ass-override'],'strip')
+eq(properties['secondary-sub-visibility'],false);eq(commands[#commands][1],'sub-remove')
+eq(messages[#messages],'次字幕已占用，无法加载弹幕')
+""")
+
     def test_native_layer_and_hotkey_leave_existing_subtitles_and_video_untouched(self):
         self.run_case("""
 properties[surface]='idle'
@@ -445,6 +476,36 @@ eq(properties[request].scale,1);eq(#calls,1);eq(#commands,0)
 preview('renderer','ass');eq(#calls,2);local late=callback
 preview('renderer','independent');late(true,{status=0,stdout='KitDanmaku/1 12 0 0 0 0 10'})
 eq(properties[root..'status'].mode,'independent');eq(#commands,0)
+""")
+
+    def test_font_change_reuses_events_and_rebuilds_ass_only_when_it_has_text(self):
+        self.run_case("""
+properties[surface]='idle';properties['sub-font']='User Subtitle'
+Danmaku_process('123');callback(true,{status=0,stdout='KitDanmaku/1 4 0 0 0 0 0'})
+local file=properties[request].file
+eq(properties[request].font,'Microsoft YaHei')
+local function preview(key,value)
+    handlers['settings-preview']('current',value,'','danmaku.'..key)
+    timers[#timers].fn()
+end
+preview('font','string:楷体');eq(properties[request].font,'楷体')
+eq(properties[request].file,file);eq(#calls,1)
+handlers['settings-cancel']('current','danmaku.font');timers[#timers].fn()
+eq(properties[request].font,'Microsoft YaHei');eq(#calls,1)
+preview('font','string:Segoe UI');preview('renderer','ass')
+eq(#calls,2);local args=table.concat(calls[2].args,'|')
+assert(args:find('--font=Segoe UI|',1,true));assert(args:find('--reuse',1,true))
+file_meta={is_file=true};callback(true,{status=0,stdout='KitDanmaku/1 4 0 0 0 0 4'})
+eq(properties[request],false)
+preview('font','string:SimSun');eq(#calls,3)
+args=table.concat(calls[3].args,'|')
+assert(args:find('--font=SimSun|',1,true));assert(args:find('--reuse',1,true))
+callback(true,{status=0,stdout='KitDanmaku/1 4 0 0 0 0 4'})
+eq(properties['sub-font'],'User Subtitle');eq(properties['secondary-sid'],7)
+preview('renderer','independent');eq(#calls,4)
+callback(true,{status=0,stdout='KitDanmaku/1 4 0 0 0 0 0'})
+eq(properties[request].font,'SimSun');eq(properties[request].file,file)
+eq(properties['sub-font'],'User Subtitle')
 """)
 
     def test_filtering_the_last_rows_never_sets_a_false_hotkey_preference(self):

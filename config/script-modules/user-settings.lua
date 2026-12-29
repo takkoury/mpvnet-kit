@@ -13,6 +13,7 @@ M.fields = {
                  {value='ass',label='兼容模式（ASS）',tooltip='沿用次字幕显示，字号和滚动跟随视频。需要空闲的次字幕轨。'}}},
     {id='danmaku.area',page='danmaku',label='显示区域',kind='number',display='percent',default=0.25,min=0,max=1,slider_min=0.1,slider_max=1,step=0.05,timing='preview',section='观看效果',script='bilibiliAssert',search_terms='占屏 范围 顶部 密度'},
     {id='danmaku.opacity',page='danmaku',label='不透明度',kind='number',display='percent',default=0.95,min=0,max=1,slider_min=0.1,slider_max=1,step=0.05,timing='preview',section='观看效果',script='bilibiliAssert',search_terms='透明度'},
+    {id='danmaku.font',page='danmaku',label='弹幕字体',kind='string',default='sans-serif',timing='preview',section='观看效果',script='bilibiliAssert',search_terms='字形 字体名称 微软雅黑 font'},
     {id='danmaku.scale',page='danmaku',label='弹幕字号',kind='number',display='percent',default=1,min=0.5,max=2,slider_min=0.5,slider_max=2,step=0.05,timing='preview',section='观看效果',script='bilibiliAssert',search_terms='字体大小 缩放'},
     {id='danmaku.speed',page='danmaku',label='滚动速度',kind='number',display='percent',default=1,min=0.5,max=2,slider_min=0.5,slider_max=2,step=0.1,timing='preview',section='观看效果',script='bilibiliAssert',search_terms='弹幕速度 快慢 倍速'},
     {id='danmaku.protect',page='danmaku',label='防挡字幕',kind='boolean',default=true,timing='preview',section='观看效果',script='bilibiliAssert',search_terms='避让 底部 留白'},
@@ -68,7 +69,12 @@ function M.value_or(value,fallback) if value~=nil then return value end;return f
 function M.valid(field,value)
     if field.kind=='number' then return type(value)=='number' and value==value and value>=field.min and value<=field.max end
     if field.kind=='boolean' then return type(value)=='boolean' end
-    if field.kind=='string' then return type(value)=='string' and #value<=512 and not value:find('[%z\1-\31\127]') end
+    if field.kind=='string' then
+        if type(value)~='string' or #value>512 or value:find('[%z\1-\31\127]') then return false end
+        -- The family occupies a single, comma-delimited ASS style field.
+        if field.id=='danmaku.font' then return value:find('%S')~=nil and not value:find(',',1,true) end
+        return true
+    end
     if field.kind=='choice' then for _,choice in ipairs(field.choices) do if value==choice.value then return true end end end
     return false
 end

@@ -2,6 +2,7 @@
 -- Local compatibility changes 2026-10-07: subtitle ownership and playback-bound callbacks.
 -- Local feedback changes 2026-11-06: Chinese messages and generation-owned loading status.
 -- Local playback changes 2026-12-29: independent composition, settings and ASS fallback.
+-- Local font selection 2026-12-29: share the chosen family across renderers.
 -- Upstream GPLv3 license is retained in LICENSE.
 
 local mp = require 'mp'
@@ -68,8 +69,10 @@ end
 -- An existing custom ASS appearance keeps its renderer until a user chooses
 -- the independent layer. Inherited values never overwrite the options file.
 local legacy_style = o.fontname ~= 'sans-serif' or tonumber(o.fontsize) ~= 50 or o.fps_vf
+local font_field = settings.field('danmaku.font')
 local preferences = {
     autoplay = o.autoplay, renderer = legacy_style and 'ass' or 'independent',
+    font = settings.valid(font_field, o.fontname) and o.fontname or font_field.default,
     area = 1 - number(o.percent, .75, 0, 1), opacity = number(o.opacity, .95, 0, 1),
     scale = number(o.fontsize, 50, 1, 500) / 50,
     speed = 10 / number(o.duration_marquee, 10, .1, 120),
@@ -155,12 +158,12 @@ local function options_for(session)
     local scale = p.scale
     local key = mode
     if mode == 'ass' then
-        key = table.concat({mode, show, scale, area, p.opacity, scrolling}, ':')
+        key = table.concat({mode, show, scale, area, p.opacity, scrolling, p.font}, ':')
     elseif session.positioned ~= 0 then
         -- Only positioned rows use ASS while the independent layer is active.
-        key = mode .. (p.advanced and (p.color and ':color' or ':white') or ':off')
+        key = mode .. (p.advanced and ((p.color and ':color:' or ':white:') .. p.font) or ':off')
     end
-    return {mode=mode, key=key, show=show, area=area, scale=scale, opacity=p.opacity,
+    return {mode=mode, key=key, show=show, area=area, font=p.font, scale=scale, opacity=p.opacity,
         scrolling=scrolling, fixed=fixed, scroll=p.scroll, still=p.still, color=p.color}
 end
 
@@ -192,6 +195,7 @@ local function activate_layer(session, opts)
     end)
     local ok = mp.set_property_native(request, {
         serial=id, file=session.file, area=opts.area, scale=opts.scale, opacity=opts.opacity,
+        font=opts.font == 'sans-serif' and 'Microsoft YaHei' or opts.font,
         scrolling=opts.scrolling, fixed=opts.fixed, scroll=opts.scroll, still=opts.still, color=opts.color,
     })
     if not ok then fallback(session) end
@@ -251,7 +255,7 @@ local function convert(session, opts)
     elseif aspect > 0 then width = math.max(1, math.floor(height * aspect)) end
     local args = {
         python_path(), '-B', utils.join_path(directory, 'Danmu2Ass.py'),
-        '-o', output, '-s', width .. 'x' .. height, '-fn', o.fontname,
+        '-o', output, '-s', width .. 'x' .. height, '--font=' .. opts.font,
         '-fs', tostring(50 * opts.scale), '-a', tostring(opts.opacity),
         '-dm', tostring(opts.scrolling), '-ds', tostring(opts.fixed),
         '-flf', mp.command_native({'expand-path', o.filter_file}),
