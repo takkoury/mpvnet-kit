@@ -2,10 +2,12 @@
 
 # Local change 2026-10-07: optional per-request ASS output path; see LICENSE.
 # Local change 2026-10-18: fix filter combinations and HTTP error handling; see LICENSE.
+# Local change 2026-12-29: bounded Bilibili input and reusable playback events; see LICENSE.
 # The second author is ZhiyuShang.
 # The original author m13253(github).
 
 import argparse
+import contextlib
 import gettext
 import io
 import json
@@ -34,10 +36,12 @@ from platform import platform
 gettext.install('danmaku2ass', os.path.join(os.path.dirname(os.path.abspath(os.path.realpath(sys.argv[0] or 'locale'))), 'locale'))
 
 
-def ReadCommentsBilibili(f, fontsize):
-    root = ET.parse(f)
-    one = set("1456")
-    test = set('145678')
+def ReadCommentsBilibili(f, fontsize, cid=None):
+    root = ET.parse(f).getroot()
+    if cid is not None and (root.tag != 'i' or root.findtext('chatid') != cid):
+        raise ValueError('unmatched comment source')
+    one = set("123456")
+    test = set('12345678')
     comment_element = root.findall('d')
     for i, comment in enumerate(comment_element):
         try:
@@ -48,15 +52,13 @@ def ReadCommentsBilibili(f, fontsize):
                 if p[1] in one:
                     c = str(comment.text).replace('/n', '\n')
                     size = int(p[2]) * fontsize / 25.0
-                    yield (float(p[0]), int(p[4]), i, c, {'1': 0, '4': 2, '5': 1, '6': 3}[p[1]], int(p[3]), size, (c.count('\n') + 1) * size, CalculateLength(c) * size)
+                    yield (float(p[0]), int(p[4]), i, c, {'1': 0, '2': 0, '3': 0, '4': 2, '5': 1, '6': 3}[p[1]], int(p[3]), size, (c.count('\n') + 1) * size, CalculateLength(c) * size)
                 elif p[1] == '7':  # positioned comment
                     c = str(comment.text)
                     yield (float(p[0]), int(p[4]), i, c, 'bilipos', int(p[3]), int(p[2]), 0, 0)
                 elif p[1] == '8':
                     pass  # ignore scripted comment
         except (AssertionError, AttributeError, IndexError, TypeError, ValueError):
-            print("错误")
-            # logging.warning(_('Invalid comment: %s') % comment.toxml())
             continue
 
 
@@ -135,11 +137,9 @@ def WriteCommentBilibiliPositioned(f, c, width, height, styleid):
         if isborder == 'false':
             styles.append('\\bord0')
         f.write('Dialogue: -1,%(start)s,%(end)s,%(styleid)s,,0,0,0,,{%(styles)s}%(text)s\n' % {'start': ConvertTimestamp(c[0]), 'end': ConvertTimestamp(c[0] + lifetime), 'styles': ''.join(styles), 'text': text, 'styleid': styleid})
-    except (IndexError, ValueError) as e:
-        try:
-            logging.warning(_('Invalid comment: %r') % c[3])
-        except IndexError:
-            logging.warning(_('Invalid comment: %r') % c)
+    except (IndexError, TypeError, ValueError, ArithmeticError, RecursionError):
+        # A malformed positioned comment must not break an entire episode.
+        return
 
 
 # Result: (f, dx, dy)
@@ -434,17 +434,44 @@ def export(func):
     return func
 
 
+MAX_BYTES = 8 * 1024 * 1024
+MAX_COMMENTS = 24000
+EVENT_HEADER = 'KitDanmaku/1\n'
+
+
+def decode_comments(data):
+    if not data or len(data) > MAX_BYTES:
+        raise ValueError('invalid comment response size')
+    if not data.lstrip().startswith((b'<', b'\xef\xbb\xbf')):
+        for window in (-zlib.MAX_WBITS, zlib.MAX_WBITS | 32):
+            try:
+                decoder = zlib.decompressobj(window)
+                result = decoder.decompress(data, MAX_BYTES + 1)
+            except zlib.error:
+                continue
+            if decoder.eof and not decoder.unused_data and 0 < len(result) <= MAX_BYTES:
+                data = result
+                break
+        else:
+            raise ValueError('invalid compressed comment response')
+    text = data.decode('utf-8-sig')
+    if '<!DOCTYPE' in text or '<!ENTITY' in text:
+        raise ValueError('unexpected XML declarations')
+    return text
+
+
 def getComments(cid,font_size = 25):
+    if not cid or not 0 < len(cid[0]) <= 18 or not cid[0].isascii() or not cid[0].isdigit() or cid[0][0] == '0':
+        raise ValueError('invalid cid')
     try:
-        response = request.urlopen(request.Request(
+        with request.urlopen(request.Request(
             url = ''.join(['https://comment.bilibili.com/', cid[0], '.xml']),
             headers = {
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 Edg/124.0.0.0',
                 'Referer': 'https://www.bilibili.com'
             }
-        ), context=ssl.create_default_context())
-        data = str(zlib.decompress(response.read(), -zlib.MAX_WBITS), "utf-8")
-        response.close()
+        ), context=ssl.create_default_context(), timeout=8) as response:
+            data = decode_comments(response.read(MAX_BYTES + 1))
     except HTTPError as e:
         print(f"HTTP Error occurred: {e}")
         if e.code == 412:
@@ -452,12 +479,14 @@ def getComments(cid,font_size = 25):
         sys.exit(1)
     comments = []
     str_io = io.StringIO(data)
-    comments.extend(ReadCommentsBilibili(FilterBadChars(str_io), font_size))
+    comments.extend(ReadCommentsBilibili(FilterBadChars(str_io), font_size, cid[0]))
+    if len(comments) > MAX_COMMENTS:
+        raise ValueError('too many comments')
     comments.sort(key= lambda ele: ele[0])
     # print(comments[2])
     return comments
 
-def write2file(comments, directory, stage_width, stage_height,reserve_blank=0, font_face=_('(FONT) sans-serif')[7:], font_size=25.0, text_opacity=1.0, duration_marquee=5.0, duration_still=5.0, comment_filter=None, comment_filters_file=None, is_reduce_comments=False, progress_callback=None, output_path=None):
+def filter_patterns(comment_filter, comment_filters_file):
     filters_regex = []
 
     if comment_filter or comment_filters_file:
@@ -474,10 +503,108 @@ def write2file(comments, directory, stage_width, stage_height,reserve_blank=0, f
             except:
                 raise ValueError(_('Invalid regular expression: %s') % comment_filter)
 
+    return filters_regex
+
+
+def write2file(comments, directory, stage_width, stage_height,reserve_blank=0, font_face=_('(FONT) sans-serif')[7:], font_size=25.0, text_opacity=1.0, duration_marquee=5.0, duration_still=5.0, comment_filter=None, comment_filters_file=None, is_reduce_comments=False, progress_callback=None, output_path=None):
+    filters_regex = filter_patterns(comment_filter, comment_filters_file)
     ass_path = output_path or os.path.join(directory, 'bilibili.ass')
 
     with open(ass_path, 'w', encoding='utf-8', errors='replace') as fo:
         ProcessComments(comments, fo, stage_width, stage_height, reserve_blank, font_face, font_size, text_opacity, duration_marquee, duration_still, filters_regex, is_reduce_comments, progress_callback)
+
+def playback_events(comments, patterns):
+    # Store only what the renderers need. Drop account / posting metadata,
+    # scripted comments, empty lines and out-of-range records.
+    for c in comments:
+        start, text, mode, color, size = c[0], c[3], c[4], c[5], c[6]
+        if not (0 <= start <= 86400 and 0 <= color <= 0xffffff and 1 <= size <= 200):
+            continue
+        if mode == 'bilipos':
+            if len(text.encode('utf-8')) > 4096:
+                continue
+            try:
+                params = json.loads(text)
+            except (ValueError, RecursionError):
+                continue
+            if not isinstance(params, list) or len(params) < 5 or not isinstance(params[4], str):
+                continue
+            content = params[4]
+            text = json.dumps(params, ensure_ascii=False, separators=(',', ':'))
+            mode = 7
+        else:
+            content = text
+            text = ' '.join(text.split())
+        length = len(text.encode('utf-8', errors='replace'))
+        if not length or length > (4096 if mode == 7 else 768) or any(p.search(content) for p in patterns):
+            continue
+        yield start, mode, color, int(size), text
+
+
+def cache_events(path, records):
+    with open(path, 'xb') as stream:
+        stream.write(EVENT_HEADER.encode('ascii'))
+        for start, mode, color, size, text in records:
+            line = f'{start:.6f}\t{mode}\t{color}\t{size}\t{text}\n'.encode('utf-8', 'replace')
+            if stream.tell() + len(line) > MAX_BYTES:
+                raise ValueError('oversized event cache')
+            stream.write(line)
+
+
+def cached_events(path):
+    with open(path, 'rb') as stream:
+        data = stream.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES or not data.endswith(b'\n'):
+        raise ValueError('invalid event cache')
+    records = io.StringIO(data.decode('utf-8'))
+    if records.readline() != EVENT_HEADER:
+        raise ValueError('invalid event header')
+    last = 0
+    for index, row in enumerate(records):
+        start, mode, color, size, text = row[:-1].split('\t')
+        start, mode, color, size = float(start), int(mode), int(color), int(size)
+        if (index >= MAX_COMMENTS or not last <= start <= 86400 or mode not in (0, 1, 2, 3, 7)
+                or not 0 <= color <= 0xffffff or not 1 <= size <= 200 or not text
+                or len(text.encode('utf-8')) > (4096 if mode == 7 else 768) or '\r' in text or '\0' in text):
+            raise ValueError('invalid cached comment')
+        last = start
+        yield start, mode, color, size, text
+
+
+def render_playback(args, width, height):
+    if not args.reuse:
+        filters = filter_patterns(args.filter, args.filter_file)
+        cache_events(args.events, playback_events(getComments(args.cid, 25), filters))
+    ordinary = positioned = selected = 0
+    ass = []
+    for start, mode, color, size, text in cached_events(args.events):
+        if mode == 7:
+            positioned += 1
+            category = 'a'
+        else:
+            ordinary += 1
+            category = 's' if mode in (0, 3) else 'f'
+        if category not in args.show or (color != 0xffffff and 'c' not in args.show):
+            continue
+        selected += 1
+        if mode == 7:
+            ass.append((start, 0, 0, text, 'bilipos', color, size, 0, 0))
+        elif args.display == 'ass':
+            px = size * args.fontsize / 25.
+            ass.append((start, 0, 0, text, mode, color, px, px, CalculateLength(text) * px))
+
+    written = 0
+    if ass:
+        with io.StringIO() as stream:
+            ProcessComments(ass, stream, width, height, args.protect, args.font, args.fontsize,
+                            args.alpha, args.duration_marquee, args.duration_still, [], args.reduce, None)
+            result = stream.getvalue()
+        written = result.count('\nDialogue:')
+        if written:
+            with open(args.output, 'x', encoding='utf-8', errors='replace') as stream:
+                stream.write(result)
+    return ordinary, positioned, selected, written
+
 
 def main():
     logging.basicConfig(format='%(levelname)s: %(message)s')
@@ -507,6 +634,10 @@ def main():
     parser.add_argument('-p', '--protect', metavar=_('HEIGHT'), help=_('Reserve blank on the bottom of the stage'), type=int, default=0)
     # 当屏幕满时减少弹幕数
     parser.add_argument('-r', '--reduce', action='store_true', help=_('Reduce the amount of comments if stage is full'))
+    parser.add_argument('--events', help='Private per-media cache for mpvnet-kit')
+    parser.add_argument('--reuse', action='store_true', help='Only read the existing playback cache')
+    parser.add_argument('--display', choices=('independent', 'ass'), default='ass')
+    parser.add_argument('--show', default='sfca', help='Scrolling, fixed, colored and advanced comments')
     # 弹幕文件
     parser.add_argument('cid', metavar=_('CID'), nargs='+', help=_('Video cid to downlad comments'))
     args = parser.parse_args()
@@ -517,10 +648,21 @@ def main():
         height = int(height)
     except ValueError:
         raise ValueError(_('Invalid stage size: %r') % args.size)
+    if args.events:
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                counts = render_playback(args, width, height)
+        except (Exception, SystemExit):
+            # No URLs, cookies, filesystem paths, patterns or source text on the IPC channel.
+            return 1
+        print('KitDanmaku/1', *counts)
+        return 0
+    if args.reuse:
+        return 1
     comments = getComments(args.cid,args.fontsize)
     # print("get scripts folder {}, will download comments on folder subs".format(directory))
     write2file(comments, directory, width, height, args.protect, args.font, args.fontsize, args.alpha,  args.duration_marquee, args.duration_still, args.filter, args.filter_file, args.reduce, output_path=args.output)
 
 if __name__ == "__main__":
 
-    main()
+    sys.exit(main())
