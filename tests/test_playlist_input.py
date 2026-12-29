@@ -280,11 +280,24 @@ class PlaylistInput(unittest.TestCase):
     def test_folder_byte_budget_rejects_expansion_without_partial_results(self):
         folder = self.root/'bytes'
         folder.mkdir()
-        # Each real filename is short enough for Framework's legacy path handling,
-        # while Unicode makes 6000 candidate paths exceed the UTF-8 byte budget.
-        for number in range(6000):
-            (folder/('影片' * 30 + f'{number:04}.mkv')).touch()
-        response = self.invoke(operation='folder', paths=[str(folder)])
+        # The absolute TEMP prefix varies. Cross 2 MiB by exactly one file,
+        # keeping each path short enough for Framework's legacy file APIs.
+        stem = '片' * max(1, 240 - len(str(folder)) - 9)
+        path_bytes = len(str(folder/(stem + '0000.mkv')).encode('utf-8'))
+        count = (2 * 1024 * 1024) // path_bytes
+        self.assertLess(count, 10000)
+        files = [folder/(stem + f'{number:04}.mkv') for number in range(count + 1)]
+        for path in files[:-1]:
+            path.touch()
+        # Already queued entries still count during scanning. Deduplication
+        # keeps the response well below its separate 4 MiB JSON limit.
+        existing = [str(path) for path in files[:count // 2]]
+        request = dict(operation='folder', paths=[str(folder)], mode='append', existing_paths=existing)
+        accepted = self.invoke(**request)
+        self.assertEqual(accepted['error_code'], '')
+        self.assertEqual(len(accepted['entries']), count - len(existing))
+        files[-1].touch()
+        response = self.invoke(**request)
         self.assertEqual(response['error_code'], 'input_too_large')
         self.assertEqual(response['entries'], [])
 
