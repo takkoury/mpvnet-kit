@@ -3,6 +3,7 @@
 -- Local feedback changes 2026-11-06: Chinese messages and generation-owned loading status.
 -- Local playback changes 2026-12-29: independent composition, settings and ASS fallback.
 -- Local font selection 2026-12-29: share the chosen family across renderers.
+-- Local fixes 2026-12-30: confirm display, retry sources and restore previews.
 -- Upstream GPLv3 license is retained in LICENSE.
 
 local mp = require 'mp'
@@ -80,6 +81,10 @@ local preferences = {
     scroll = true, still = true, color = true, advanced = true,
 }
 
+-- During a preview, keep the original field values for finding the
+-- previously rendered ASS. Fields without a draft follow the live values.
+local saved = setmetatable({}, {__index=preferences})
+
 local function feedback(text, kind)
     if not shutting_down then feedback_client.show(text, kind) end
 end
@@ -108,6 +113,7 @@ end
 
 local function release_layer(session)
     stop_waiting()
+    session.running = false
     if session.layer then
         session.layer = nil
         mp.set_property_native(request, false)
@@ -123,6 +129,21 @@ local function cancel_worker()
     end
 end
 
+local function remove_file(path, attempt)
+    if not path then return end
+    local ok, _, code = os.remove(path)
+    -- Windows may hold the file until an aborted worker closes its handle.
+    -- Each output name is unique. Never delay playback or retry indefinitely.
+    attempt = attempt or 1
+    if not ok and (code == 13 or code == 32) and not shutting_down and attempt <= 3 then
+        mp.add_timeout(.1 * 4 ^ (attempt - 1), function() remove_file(path, attempt + 1) end)
+    end
+end
+
+local function discard_backup(session)
+    if session.backup then remove_file(session.backup.ass); session.backup = nil end
+end
+
 function Danmaku_terminate()
     if preview_timer then preview_timer:kill(); preview_timer = nil end
     cancel_worker()
@@ -132,24 +153,25 @@ function Danmaku_terminate()
     if not session then return end
     release_layer(session)
     ass.detach()
-    if session.ass then os.remove(session.ass) end
-    os.remove(session.events)
+    remove_file(session.ass)
+    discard_backup(session)
+    remove_file(session.events)
     status(nil)
     if o.log_osd then feedback('弹幕已清除', 'action') end
 end
 
-local function mode_for(session)
+local function mode_for(session, p)
     local state = mp.get_property_native(surface)
-    if preferences.renderer == 'independent' and not session.fallback and
+    if (p or preferences).renderer == 'independent' and not session.fallback and
         type(state) == 'string' and (state == 'idle' or state:match('^active:') or state:match('^failed:')) then
         return 'independent'
     end
     return 'ass'
 end
 
-local function options_for(session)
-    local p = preferences
-    local mode = mode_for(session)
+local function options_for(session, p)
+    p = p or preferences
+    local mode = mode_for(session, p)
     local area = p.protect and math.min(p.area, .75) or p.area
     local show = (p.scroll and 's' or '') .. (p.still and 'f' or '')
         .. (p.color and 'c' or '') .. (p.advanced and 'a' or '')
@@ -167,22 +189,53 @@ local function options_for(session)
         scrolling=scrolling, fixed=fixed, scroll=p.scroll, still=p.still, color=p.color}
 end
 
+-- Do not commit a manual enable on request submission. The matching
+-- compositor acknowledgement or a selected ASS track confirms it.
+local function visibility(session, shown)
+    session.shown = shown
+    status(session)
+    if shown and session.toggle then
+        session.toggle, intent = nil, true
+        feedback('弹幕已开启', 'action')
+    end
+end
+
+local function reconcile_subtitles()
+    -- Read the current selection even if this notification was queued
+    -- before our own detach + attach. Never restore a superseded track ID.
+    if active and ass.reconcile() then
+        active.displaced = true
+        visibility(active, active.running == true)
+    end
+end
+mp.observe_property('secondary-sid', 'native', reconcile_subtitles)
+mp.observe_property('current-tracks/sub2/id', 'native', reconcile_subtitles)
+
 local apply
 local function fallback(session)
     if session ~= active or session.fallback then return end
     release_layer(session)
     session.fallback = true
-    session.shown = false
+    visibility(session, ass.selected())
     apply(session)
 end
 
 mp.observe_property(surface, 'native', function(_, value)
     local session = active
-    if not session or not session.layer or type(value) ~= 'string' then return end
+    if not session or type(value) ~= 'string' then return end
+    if session.waiting and not session.hidden and mode_for(session) == 'independent' then
+        apply(session)
+        return
+    end
+    if not session.layer then return end
     if value == 'failed:' .. session.layer or value == 'unavailable' then
         fallback(session)
     elseif value:match('^active:(%d+):') == tostring(session.layer) then
         stop_waiting()
+        if not session.running then
+            session.running = true
+            visibility(session, true)
+        end
     end
 end)
 
@@ -191,7 +244,7 @@ local function activate_layer(session, opts)
     session.layer = fresh_id()
     local id = session.layer
     startup_timer = mp.add_timeout(3, function()
-        if active == session and session.layer == id then fallback(session) end
+        if startup_timer and active == session and session.layer == id then fallback(session) end
     end)
     local ok = mp.set_property_native(request, {
         serial=id, file=session.file, area=opts.area, scale=opts.scale, opacity=opts.opacity,
@@ -208,27 +261,25 @@ local function present(session, opts)
         if opts.scroll then count = count + session.scroll + (opts.color and session.color_scroll or 0) end
         if opts.still then count = count + session.still + (opts.color and session.color_still or 0) end
     end
-    local enabled = session.toggle or intent == true or
-        (intent == nil and preferences.autoplay and count + session.written >= o.mincount)
+    local enabled = session.toggle or (not session.hidden and (intent == true or
+        (intent == nil and preferences.autoplay and count + session.written >= o.mincount)))
     local independent = enabled and count > 0
     if not independent then release_layer(session) end
     local attached, err
-    if enabled and session.ass then
+    if enabled and session.ass and not session.displaced then
         attached, err = ass.attach(session.ass, session.reloadable)
     else
         ass.detach()
     end
     if independent and not activate_layer(session, opts) then return end
-    session.shown = independent or attached == true
-    status(session)
-    if session.toggle then
-        session.toggle = nil
-        if not session.shown then
+    local manual = session.toggle
+    visibility(session, session.running == true or attached == true)
+    if manual then
+        if not session.shown and not independent then
+            session.toggle = nil
             feedback(err or '无可用弹幕', err and 'error' or 'notice')
             return
         end
-        intent = true
-        feedback('弹幕已开启', 'action')
     elseif err then
         feedback(independent and '保留原字幕，已跳过高级弹幕' or err, independent and 'notice' or 'error')
         return
@@ -246,8 +297,32 @@ local function fail(session, message)
     feedback(message, 'error')
 end
 
+-- A preview can produce several different ASS files. Keep at most one
+-- previous result, the saved appearance that Cancel must be able to restore.
+local function use_output(session, opts, path, written)
+    if session.ass then ass.detach() end
+    if session.ready and session.key == options_for(session, saved).key then
+        discard_backup(session)
+        session.backup = {key=session.key, ass=session.ass, written=session.written}
+    else
+        remove_file(session.ass)
+    end
+    session.ass, session.written = path, written
+    session.mode, session.ready = opts.mode, true
+    session.key = opts.mode == 'independent' and session.positioned == 0 and opts.mode or opts.key
+end
+
 local function convert(session, opts)
     local reuse = session.ready
+    if not reuse then
+        session.file = output_prefix .. fresh_id()
+        session.events = utils.join_path(session.dir, session.file .. '.events')
+        session.waiting, session.mode = nil, nil
+        status(session)
+    end
+    -- A cancelled first load can be retried in the same media session.
+    -- Its callback must retain the old path even after a new load starts.
+    local events = session.events
     local output = utils.join_path(session.dir, output_prefix .. fresh_id() .. '.ass')
     local width, height = 1920, 1080
     local aspect = mp.get_property_number('width', 16) / mp.get_property_number('height', 9)
@@ -260,11 +335,11 @@ local function convert(session, opts)
         '-dm', tostring(opts.scrolling), '-ds', tostring(opts.fixed),
         '-flf', mp.command_native({'expand-path', o.filter_file}),
         '-p', tostring(math.floor((1 - opts.area) * height)),
-        '--events', session.events, '--display', opts.mode, '--show=' .. opts.show, '-r',
+        '--events', events, '--display', opts.mode, '--show=' .. opts.show, '-r',
     }
     if reuse then args[#args + 1] = '--reuse' end
     args[#args + 1] = session.cid
-    local job = {key=opts.key}
+    local job = {key=opts.key, manual=session.toggle}
     pending = job
     if not reuse then loading(true) end
     job.timer = mp.add_timeout(18, function()
@@ -282,8 +357,10 @@ local function convert(session, opts)
         if current then pending = nil; loading(false) end
         if not current or session ~= active or session.media ~= mp.get_property('path') then
             -- A cancelled worker may finish creating its output after end-file.
-            os.remove(output)
-            if not reuse then os.remove(session.events) end
+            remove_file(output)
+            -- A superseded preview shares its cache with the new preview.
+            -- Once the media is retired no later worker can need this file.
+            if not reuse or session ~= active then remove_file(events) end
             return
         end
         local scroll, color_scroll, still, color_still, positioned, written
@@ -293,7 +370,7 @@ local function convert(session, opts)
         end
         local meta = written and tonumber(written) > 0 and utils.file_info(output)
         if not scroll or (tonumber(written) > 0 and not (meta and meta.is_file)) then
-            os.remove(output)
+            remove_file(output)
             local init = result and result.error_string == 'init'
             mp.msg.info(init and 'DANMAKU LOAD FAILED: python-start' or 'DANMAKU LOAD FAILED: worker')
             fail(session, init and '弹幕加载失败\n请检查 Python 路径' or '弹幕加载失败')
@@ -302,17 +379,17 @@ local function convert(session, opts)
         session.scroll, session.color_scroll = tonumber(scroll), tonumber(color_scroll)
         session.still, session.color_still = tonumber(still), tonumber(color_still)
         session.ordinary = session.scroll + session.color_scroll + session.still + session.color_still
-        session.positioned, session.written = tonumber(positioned), tonumber(written)
+        session.positioned = tonumber(positioned)
         if session.ordinary + session.positioned == 0 then
             Danmaku_terminate()
             feedback('无可用弹幕', 'notice')
             return
         end
-        if session.ass then ass.detach(); os.remove(session.ass) end
-        session.ass = meta and output or nil
-        session.mode, session.ready = opts.mode, true
-        session.key = opts.mode == 'independent' and session.positioned == 0 and opts.mode or opts.key
-        if apply(session) and not reuse then feedback('弹幕已加载', 'success') end
+        use_output(session, opts, meta and output or nil, tonumber(written))
+        local manual = session.toggle
+        if apply(session) and not reuse and not manual and not session.hidden then
+            feedback('弹幕已加载', 'success')
+        end
     end)
 end
 
@@ -324,19 +401,35 @@ apply = function(session)
     if session.key ~= opts.key then
         if opts.mode == 'ass' and not ass.available() then
             release_layer(session)
-            session.shown = false
-            status(session)
-            fail(session, session.fallback and '独立弹幕不可用，次字幕已占用' or '次字幕已占用，无法加载弹幕')
+            session.toggle = nil
+            if not session.ready then
+                -- Retain only this media's source until we can display it.
+                session.waiting, session.mode = true, 'waiting'
+            end
+            visibility(session, false)
+            feedback(session.fallback and '独立弹幕不可用，次字幕已占用' or '次字幕已占用，无法加载弹幕', 'error')
             return
         end
-        convert(session, opts)
-        return
+        if session.backup and session.backup.key == opts.key then
+            local restore = session.backup
+            session.backup = nil
+            use_output(session, opts, restore.ass, restore.written)
+        elseif session.ready and opts.mode == 'independent' and
+               (session.positioned == 0 or not preferences.advanced) then
+            -- The ordinary layer consumes the existing events directly.
+            use_output(session, opts, nil, 0)
+        else
+            convert(session, opts)
+            return
+        end
     end
+    if not next(saved) then discard_backup(session) end
     return present(session, opts)
 end
 
 local function schedule()
-    if not active or not active.ready then return end
+    if not active or active.hidden then return end
+    if not active.ready and not (active.waiting and mode_for(active) == 'independent') then return end
     if preview_timer then preview_timer:kill() end
     local session = active
     preview_timer = mp.add_timeout(mode_for(session) == 'ass' and .20 or .045, function()
@@ -351,7 +444,12 @@ for _, field in ipairs(settings.fields) do
         settings.owner(mp, {
             id=field.id, default_source='弹幕配置', initialize_on_ready=key == 'autoplay',
             read=function() return preferences[key] end,
-            write=function(value)
+            write=function(value, reason)
+                if reason == 'preview' then
+                    if rawget(saved, key) == nil then saved[key] = preferences[key] end
+                else
+                    saved[key] = nil
+                end
                 if value ~= preferences[key] then preferences[key] = value; schedule() end
                 return true
             end,
@@ -368,30 +466,42 @@ function Danmaku_process(cid, reloadable)
     if not o.use_python then feedback('弹幕加载失败', 'error'); return end
     local dir = paths.temp_directory()
     if not dir then feedback('弹幕加载失败', 'error'); return end
-    local file = output_prefix .. fresh_id()
-    local session = {media=mp.get_property('path'), cid=cid, reloadable=reloadable, dir=dir, file=file,
-        events=utils.join_path(dir, file .. '.events')}
-    if mode_for(session) == 'ass' and not ass.available() then
-        feedback('次字幕已占用，无法加载弹幕', 'error')
-        return
-    end
+    local session = {media=mp.get_property('path'), cid=cid, reloadable=reloadable, dir=dir}
     if active then Danmaku_terminate() end
     active = session
-    status(session)
     apply(session)
 end
 
 function Danmaku_toggle()
     local session = active
-    if not session or not session.ready then feedback('无可用弹幕', 'error'); return end
-    if session.shown or session.toggle then
-        session.toggle, intent = nil, false
-        present(session, options_for(session))
-        feedback('弹幕已关闭', 'action')
+    if not session or session.media ~= mp.get_property('path') or
+       not (session.ready or session.waiting or session.toggle) then
+        feedback('无可用弹幕', 'error')
         return
     end
-    -- The user may have freed the secondary slot after a failed fallback.
-    -- Reconcile from the existing cache before reporting a successful toggle.
+    reconcile_subtitles()
+    if session.toggle or session.layer or ass.selected() then
+        local cancelling = session.toggle
+        session.toggle, session.hidden = nil, true
+        if not cancelling then intent = false end
+        if cancelling and pending and pending.manual then
+            cancel_worker()
+            if not session.ready then
+                loading(false)
+                remove_file(session.events)
+                session.file, session.events = nil, nil
+                session.waiting, session.mode = true, 'waiting'
+            end
+        end
+        release_layer(session)
+        ass.detach()
+        visibility(session, false)
+        feedback(cancelling and '已取消开启弹幕' or '弹幕已关闭', 'action')
+        return
+    end
+    -- An existing user subtitle always wins. A later D can retry after
+    -- releasing the slot or switching back to the independent renderer.
+    session.hidden, session.displaced = nil, nil
     session.toggle = true
     apply(session)
 end

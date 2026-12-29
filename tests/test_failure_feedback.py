@@ -241,7 +241,21 @@ local function eq(a,b) assert(a==b,tostring(a)..' ~= '..tostring(b)) end
     def run_case(self, body):
         prelude = self.prelude.replace('ASS_SCRIPT', json.dumps((DANMAKU.parent / 'ass-track.lua').as_posix()))
         prelude = prelude.replace('SETTINGS_MODEL', json.dumps((ROOT / 'config/script-modules/user-settings.lua').as_posix()))
-        self.lua.execute(prelude + self.source + '\n' + body, 'danmaku/failure-feedback')
+        helpers = """
+local function complete(written, positioned)
+    callback(true,{status=0,stdout='KitDanmaku/1 8 0 0 0 '..(positioned or 0)..' '..written})
+end
+local function acknowledge()
+    local state='active:'..properties[request].serial..':1000x500'
+    properties[surface]=state
+    observers[surface](surface,state)
+end
+local function preview(key,value)
+    handlers['settings-preview']('probe',value,'','danmaku.'..key)
+    timers[#timers].fn()
+end
+"""
+        self.lua.execute(prelude + self.source + helpers + body, 'danmaku/failure-feedback')
 
     def test_only_explicit_spawn_failure_points_to_python_path(self):
         for success, result, expected in (
@@ -413,8 +427,9 @@ hooks.on_unload();events['end-file']()
 Danmaku_toggle();eq(intent,false);eq(messages[#messages],'无可用弹幕')
 Danmaku_process('456');callback(true,{status=0,stdout='KitDanmaku/1 9 0 0 0 0 0'})
 eq(properties[request],false);eq(properties[root..'status'].shown,false)
-Danmaku_toggle();assert(properties[request].serial>first);eq(intent,true)
-observers[surface](surface,'failed:'..first);eq(#calls,2)
+Danmaku_toggle();assert(properties[request].serial>first);eq(intent,false)
+observers[surface](surface,'failed:'..first);eq(#calls,2);eq(intent,false)
+acknowledge();eq(intent,true);eq(messages[#messages],'弹幕已开启')
 events.shutdown();eq(properties[request],false)
 eq(#commands,0);eq(properties.sid,'8');eq(properties['secondary-sid'],'3')
 eq(properties['secondary-sub-visibility'],false);eq(properties['secondary-sub-ass-override'],'strip')
@@ -502,8 +517,7 @@ args=table.concat(calls[3].args,'|')
 assert(args:find('--font=SimSun|',1,true));assert(args:find('--reuse',1,true))
 callback(true,{status=0,stdout='KitDanmaku/1 4 0 0 0 0 4'})
 eq(properties['sub-font'],'User Subtitle');eq(properties['secondary-sid'],7)
-preview('renderer','independent');eq(#calls,4)
-callback(true,{status=0,stdout='KitDanmaku/1 4 0 0 0 0 0'})
+preview('renderer','independent');eq(#calls,3)
 eq(properties[request].font,'SimSun');eq(properties[request].file,file)
 eq(properties['sub-font'],'User Subtitle')
 """)
@@ -511,12 +525,12 @@ eq(properties['sub-font'],'User Subtitle')
     def test_filtering_the_last_rows_never_sets_a_false_hotkey_preference(self):
         self.run_case("""
 properties[surface]='idle'
-Danmaku_process('123');callback(true,{status=0,stdout='KitDanmaku/1 0 0 0 7 0 0'})
+Danmaku_process('123');callback(true,{status=0,stdout='KitDanmaku/1 0 0 0 7 0 0'});acknowledge()
 eq(properties[root..'status'].shown,true)
 handlers['settings-preview']('owner','false','','danmaku.color');timers[#timers].fn()
 eq(properties[root..'status'].shown,false);eq(properties[request],false)
 Danmaku_toggle();eq(intent,nil);eq(messages[#messages],'无可用弹幕')
-handlers['settings-cancel']('owner','danmaku.color');timers[#timers].fn()
+handlers['settings-cancel']('owner','danmaku.color');timers[#timers].fn();acknowledge()
 eq(properties[root..'status'].shown,true)
 handlers['settings-preview']('owner','false','','danmaku.still');timers[#timers].fn()
 eq(properties[root..'status'].shown,false);eq(#calls,1)
@@ -525,12 +539,211 @@ eq(properties[root..'status'].shown,false);eq(#calls,1)
     def test_positioned_comments_can_be_skipped_without_losing_ordinary_rows(self):
         self.run_case("""
 properties[surface]='idle';properties['secondary-sid']='3';file_meta={is_file=true}
-Danmaku_process('123');callback(true,{status=0,stdout='KitDanmaku/1 12 0 0 0 5 5'})
+Danmaku_process('123');callback(true,{status=0,stdout='KitDanmaku/1 12 0 0 0 5 5'});acknowledge()
 eq(properties[root..'status'].mode,'independent');eq(properties[root..'status'].shown,true)
 eq(properties['secondary-sid'],'3');eq(#commands,0)
 handlers['settings-preview']('session','false','','danmaku.advanced');timers[#timers].fn()
-eq(#calls,2);callback(true,{status=0,stdout='KitDanmaku/1 12 0 0 0 5 0'})
+eq(#calls,1);eq(active.written,0);eq(active.ass,nil)
 eq(properties[root..'status'].shown,true);eq(#commands,0)
+handlers['settings-cancel']('session','danmaku.advanced');timers[#timers].fn()
+eq(#calls,1);eq(active.written,5);eq(properties['secondary-sid'],'3')
+eq(properties[root..'status'].shown,true);eq(#commands,0)
+""")
+
+    def test_ass_handoff_restores_only_borrowed_options_and_preserves_next_episode(self):
+        self.run_case("""
+file_meta={is_file=true};properties.sid='1';properties['secondary-sid']='no'
+properties['secondary-sub-visibility']=false;properties['secondary-sub-ass-override']='strip'
+tracks={{type='sub',id=3,title='Ordinary'}}
+Danmaku_process('123',true);complete(8);eq(properties['secondary-sid'],7)
+properties['secondary-sid']='3'
+observers['secondary-sid']('secondary-sid',7) -- delivery can lag the real selection
+eq(properties['secondary-sub-visibility'],false);eq(properties['secondary-sub-ass-override'],'strip')
+eq(properties[root..'status'].shown,false);eq(properties[root..'reloadable-track'],false)
+eq(#tracks,1);eq(tracks[1].id,3)
+Danmaku_toggle();eq(messages[#messages],'次字幕已占用，无法加载弹幕')
+eq(properties['secondary-sid'],'3');eq(intent,nil)
+hooks.on_unload();eq(properties.sid,'1');eq(properties['secondary-sid'],'3')
+properties['secondary-sid']='no';media_path='next';Danmaku_process('456');complete(8)
+eq(properties[root..'status'].shown,true);eq(properties['secondary-sid'],7)
+""")
+
+    def test_d_can_reopen_after_deselect_even_before_observer_delivery(self):
+        self.run_case("""
+file_meta={is_file=true};properties['secondary-sid']='no'
+properties['secondary-sub-ass-override']='strip';properties['secondary-sub-visibility']=false
+Danmaku_process('123');complete(8)
+properties['secondary-sid']='no'
+Danmaku_toggle();eq(messages[#messages],'弹幕已开启');eq(intent,true)
+eq(properties['secondary-sid'],7);eq(#calls,1)
+properties['secondary-sub-ass-override']='force';properties['secondary-sub-visibility']=false
+properties['secondary-sid']='3'
+hooks.on_unload();eq(properties['secondary-sid'],'3')
+eq(properties['secondary-sub-ass-override'],'force');eq(properties['secondary-sub-visibility'],false)
+""")
+
+    def test_losing_positioned_subtitles_does_not_disable_the_ordinary_layer(self):
+        self.run_case("""
+properties[surface]='idle';properties['secondary-sid']='no';file_meta={is_file=true}
+Danmaku_process('123');complete(2,2);acknowledge()
+properties['secondary-sid']='3';observers['secondary-sid']()
+eq(properties[root..'status'].shown,true);eq(properties['secondary-sid'],'3')
+Danmaku_toggle();eq(intent,false);eq(properties[request],false)
+eq(properties['secondary-sid'],'3');eq(messages[#messages],'弹幕已关闭')
+""")
+
+    def test_unsuccessful_native_activation_never_commits_the_hotkey(self):
+        for failure in ("observers[surface](surface,'failed:'..id)", "timers[#timers].fn()"):
+            with self.subTest(failure=failure):
+                self.run_case("""
+properties[surface]='idle';preferences.autoplay=false;properties['secondary-sid']='3'
+Danmaku_process('123');complete(0);Danmaku_toggle()
+local id=properties[request].serial
+eq(intent,nil);eq(properties[root..'status'].shown,false)
+assert(messages[#messages]~='弹幕已开启')
+""" + failure + """
+eq(messages[#messages],'独立弹幕不可用，次字幕已占用')
+eq(intent,nil);eq(properties[request],false);eq(properties[root..'status'].shown,false)
+hooks.on_unload();media_path='next';properties['secondary-sid']='no'
+Danmaku_process('456');complete(0)
+eq(properties[root..'status'].shown,false);eq(properties[request],false)
+""")
+
+    def test_only_matching_activation_or_successful_fallback_confirms_d(self):
+        self.run_case("""
+properties[surface]='idle';preferences.autoplay=false;properties['secondary-sid']='no'
+Danmaku_process('123');complete(0);Danmaku_toggle()
+local old=properties[request].serial;local late=timers[#timers].fn
+Danmaku_toggle();eq(intent,nil);eq(properties[request],false)
+late();observers[surface](surface,'active:'..old..':1000x500')
+eq(properties[root..'status'].shown,false);eq(#calls,1)
+Danmaku_toggle();local id=properties[request].serial;assert(id~=old)
+observers[surface](surface,'active:'..old..':1000x500');eq(intent,nil)
+observers[surface](surface,'failed:'..id);eq(intent,nil);eq(#calls,2)
+file_meta={is_file=true};complete(8)
+eq(intent,true);eq(properties['secondary-sid'],7);eq(messages[#messages],'弹幕已开启')
+hooks.on_unload();media_path='next';Danmaku_process('456');complete(0)
+local retired=properties[request].serial
+hooks.on_unload();observers[surface](surface,'active:'..retired..':1000x500')
+eq(properties[root..'status'],false);eq(properties[request],false)
+""")
+
+    def test_initial_ass_conflict_defers_the_source_until_a_retry_or_renderer_change(self):
+        for retry in ('release', 'independent', 'unload'):
+            with self.subTest(retry=retry):
+                self.run_case("""
+properties[surface]='idle';preferences.renderer='ass';properties['secondary-sid']='3'
+tracks={{type='sub',id=3,title='Ordinary'},
+        {type='sub',id=4,lang='danmaku',['external-filename']='https://example.test/123.xml'}}
+events['file-loaded']();eq(#tracks,1);eq(#calls,0)
+Danmaku_toggle();eq(#calls,0);eq(intent,nil);eq(messages[#messages],'次字幕已占用，无法加载弹幕')
+local retry='%s'
+if retry=='release' then
+    properties['secondary-sid']='no';Danmaku_toggle();eq(#calls,1)
+    file_meta={is_file=true};complete(8);eq(properties[root..'reloadable-track'],7)
+    eq(intent,true);eq(messages[#messages],'弹幕已开启')
+elseif retry=='independent' then
+    preview('renderer','independent');eq(#calls,1);complete(0);acknowledge()
+    eq(properties[root..'status'].shown,true);eq(properties['secondary-sid'],'3')
+else
+    hooks.on_unload();properties['secondary-sid']='no';Danmaku_toggle();eq(#calls,0)
+    eq(messages[#messages],'无可用弹幕');eq(active,nil)
+end
+if calls[1] then eq(calls[1].args[#calls[1].args],'123') end
+""" % retry)
+
+    def test_cancelling_deferred_first_load_keeps_source_and_retires_only_its_own_cache(self):
+        self.run_case("""
+properties['secondary-sid']='3';preferences.autoplay=false;file_meta={is_file=true}
+Danmaku_process('123',true);eq(#calls,0)
+properties['secondary-sid']='no';Danmaku_toggle();eq(#calls,1)
+local old=callback;local old_cache=active.events
+Danmaku_toggle();eq(intent,nil);eq(properties['user-data/mpvnet/feedback/danmaku'],'')
+eq(messages[#messages],'已取消开启弹幕')
+Danmaku_toggle();eq(#calls,2);assert(active.events~=old_cache)
+local count=#messages
+old(false,nil);eq(#messages,count);eq(removed[#removed],old_cache)
+for _,path in ipairs(removed) do assert(path~=active.events) end
+complete(8);eq(intent,true);eq(properties[root..'reloadable-track'],7)
+eq(messages[#messages],'弹幕已开启')
+""")
+
+    def test_native_retry_after_occupied_slot_and_stale_failure_during_preview(self):
+        self.run_case("""
+properties['secondary-sid']='3';preferences.autoplay=false
+Danmaku_process('123',true);eq(#calls,0)
+properties[surface]='idle';observers[surface](surface,'idle')
+eq(#calls,1);complete(0);eq(properties[root..'status'].shown,false)
+Danmaku_toggle();local first=properties[request].serial
+preview('scale','1.5');assert(first~=properties[request].serial)
+observers[surface](surface,'failed:'..first);eq(intent,nil)
+observers[surface](surface,'active:'..first..':1000x500');eq(intent,nil)
+local late=timers[#timers].fn
+acknowledge();eq(intent,true);eq(properties[root..'status'].shown,true)
+local count=#messages;acknowledge();late()
+eq(#calls,1);eq(#messages,count);eq(properties['secondary-sid'],'3')
+""")
+
+    def test_undo_renderer_preview_restores_ordinary_rows_without_another_worker(self):
+        self.run_case("""
+properties[surface]='idle';properties['secondary-sid']='no';file_meta={is_file=true}
+Danmaku_process('123');complete(0);acknowledge()
+local cache=properties[request].file
+preview('renderer','ass');complete(8);eq(properties['secondary-sid'],7)
+handlers['settings-cancel']('probe','danmaku.renderer');timers[#timers].fn()
+eq(#calls,2);eq(properties[request].file,cache);acknowledge()
+eq(properties['secondary-sid'],'no');eq(properties[root..'status'].mode,'independent')
+eq(properties['user-data/mpvnet/settings-runtime/danmaku.renderer'].effective,'independent')
+""")
+
+    def test_undo_restores_the_original_ass_across_multiple_previews_and_failure(self):
+        for positioned in (0, 2):
+            with self.subTest(positioned=positioned):
+                self.run_case("""
+local positioned=%d
+properties[surface]='idle';properties['secondary-sid']='no';file_meta={is_file=true}
+if positioned==0 then preferences.renderer='ass' end
+Danmaku_process('123');complete(positioned>0 and 2 or 8,positioned)
+if positioned>0 then acknowledge() end
+local original=tracks[1]['external-filename']
+preview('font','string:KaiTi');complete(positioned>0 and 2 or 8,positioned)
+assert(tracks[1]['external-filename']~=original)
+preview('font','string:SimSun');callback(true,{status=1})
+eq(messages[#messages],'弹幕加载失败')
+handlers['settings-cancel']('probe','danmaku.font');timers[#timers].fn()
+eq(#calls,3);eq(tracks[1]['external-filename'],original)
+for _,file in ipairs(removed) do assert(file~=original) end
+if positioned>0 then eq(properties[request].font,'Microsoft YaHei') end
+hooks.on_unload();local count=0
+for _,file in ipairs(removed) do if file==original then count=count+1 end end
+eq(count,1)
+""" % positioned)
+
+    def test_retiring_reuse_retries_locked_files_without_removing_the_live_cache(self):
+        self.run_case("""
+properties['secondary-sid']='no';file_meta={is_file=true}
+Danmaku_process('123');complete(8)
+local cache=active.events
+preview('font','string:KaiTi');local first=callback
+preview('font','string:SimSun');local last=callback
+first(false,nil)
+for _,file in ipairs(removed) do assert(file~=cache) end
+local locked=true;local tries=0;local remove=os.remove
+os.remove=function(file)
+    if file==cache then
+        tries=tries+1
+        if locked then return nil,'Permission denied',13 end
+    end
+    return remove(file)
+end
+hooks.on_unload();eq(tries,1)
+local retry=timers[#timers]
+media_path='next';Danmaku_process('456');local current=active.events
+last(false,nil);assert(tries>=2);locked=false
+retry.fn()
+local deleted=false
+for _,file in ipairs(removed) do assert(file~=current);if file==cache then deleted=true end end
+assert(deleted);eq(properties['user-data/mpvnet/feedback/danmaku'],'正在加载弹幕…')
 """)
 
     def test_browser_cid_is_scoped_to_one_input_and_bad_ids_are_ignored(self):

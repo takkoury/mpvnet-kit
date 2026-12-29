@@ -3,6 +3,7 @@
 # Local change 2026-10-07: optional per-request ASS output path; see LICENSE.
 # Local change 2026-10-18: fix filter combinations and HTTP error handling; see LICENSE.
 # Local change 2026-12-29: bounded Bilibili input and reusable playback events; see LICENSE.
+# Local fix 2026-12-30: discard invalid timestamps before sorting; see LICENSE.
 # The second author is ZhiyuShang.
 # The original author m13253(github).
 
@@ -48,17 +49,22 @@ def ReadCommentsBilibili(f, fontsize, cid=None):
             p = str(comment.attrib['p']).split(',')
             assert len(p) >= 5
             assert p[1] in test
+            # NaN is unordered. Removing it after sorting can leave valid
+            # comments out of order and invalidate the entire cache.
+            start = float(p[0])
+            if not math.isfinite(start):
+                continue
             if comment.text:
                 if p[1] in one:
                     c = str(comment.text).replace('/n', '\n')
                     size = int(p[2]) * fontsize / 25.0
-                    yield (float(p[0]), int(p[4]), i, c, {'1': 0, '2': 0, '3': 0, '4': 2, '5': 1, '6': 3}[p[1]], int(p[3]), size, (c.count('\n') + 1) * size, CalculateLength(c) * size)
+                    yield (start, int(p[4]), i, c, {'1': 0, '2': 0, '3': 0, '4': 2, '5': 1, '6': 3}[p[1]], int(p[3]), size, (c.count('\n') + 1) * size, CalculateLength(c) * size)
                 elif p[1] == '7':  # positioned comment
                     c = str(comment.text)
-                    yield (float(p[0]), int(p[4]), i, c, 'bilipos', int(p[3]), int(p[2]), 0, 0)
+                    yield (start, int(p[4]), i, c, 'bilipos', int(p[3]), int(p[2]), 0, 0)
                 elif p[1] == '8':
                     pass  # ignore scripted comment
-        except (AssertionError, AttributeError, IndexError, TypeError, ValueError):
+        except (AssertionError, AttributeError, IndexError, TypeError, ValueError, OverflowError):
             continue
 
 

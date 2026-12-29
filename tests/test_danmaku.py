@@ -139,6 +139,18 @@ class DanmakuTests(unittest.TestCase):
         self.assertEqual(self.urlopen.call_count, 1)
         self.assertEqual(self.urlopen.call_args.kwargs['timeout'], 8)
 
+    def test_invalid_timestamps_are_removed_before_sorting(self):
+        self.response(b'''<i><chatid>123</chatid>
+            <d p="12,1,25,16777215,0">later</d>
+            <d p="nan,1,25,16777215,0">invalid</d>
+            <d p="2,1,25,16777215,0">early</d>
+            <d p="inf,1,25,16777215,0">infinite</d></i>''')
+        self.assertEqual(self.playback(), (2, 0, 0, 0, 0, 0))
+        rows = list(danmaku.cached_events(self.directory / 'play.events'))
+        self.assertEqual([(row[0], row[-1]) for row in rows], [(2, 'early'), (12, 'later')])
+        self.assertEqual(self.playback(reuse=True, display='ass'), (2, 0, 0, 0, 0, 2))
+        self.assertEqual(self.urlopen.call_count, 1)
+
     def test_positioned_rows_do_not_replace_the_independent_ordinary_layer(self):
         self.response(b'''<i><chatid>123</chatid>
             <d p="0,7,25,0,0">[0,0,"1",3,"advanced"]</d>
