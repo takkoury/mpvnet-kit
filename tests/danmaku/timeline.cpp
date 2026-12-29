@@ -9,7 +9,40 @@ void invalid(std::string_view input) {
     assert(false);
 }
 
+// A slow one-pixel search is a test oracle for mixed heights, including
+// partially overlapping bands occupied by disjoint horizontal trajectories.
+void mixedHeights() {
+    Lanes lanes;
+    constexpr int limit = 178;
+    lanes.reset(limit);
+    std::vector<Motion> live;
+    for (int i = 0; i < 2000; ++i) {
+        double start = i / 8.0;
+        std::erase_if(live, [&](const Motion& other) { return other.end <= start; });
+        int w = 42 + (i * 23) % 131, h = 27 + (i * 37) % 48;
+        float x = float(i * 137 % 890);
+        Motion e{start, start + 1. + i % 5, x, i % 3 == 0 ? x : float((i * 41) % 890), w, h};
+        bool bottom = i % 4 == 1 || i % 5 == 2;
+        int expected = -1;
+        for (int offset = 0; offset + h <= limit; ++offset) {
+            int y = bottom ? limit - h - offset : offset;
+            if (std::none_of(live.begin(), live.end(), [&](const Motion& other) {
+                    return y < other.y + other.height && y + h > other.y && e.overlaps(other, 7);
+                })) {
+                expected = y;
+                break;
+            }
+        }
+        assert(lanes.place(e, bottom, 7) == (expected >= 0));
+        if (expected >= 0) {
+            assert(e.y == expected);
+            live.push_back(e);
+        }
+    }
+}
+
 int main() {
+    mixedHeights();
     auto events = parseEvents("KitDanmaku/1\n0.1\t0\t16777215\t25\t滚动\n"
                               "1\t7\t0\t25\t[]\n2\t3\t45\t18\t逆向\n");
     assert(events.size() == 2 && events[0].text == "滚动" && events[1].mode == 3);
@@ -39,12 +72,39 @@ int main() {
     assert(first.overlaps(fast, 7) && first.overlaps(reverse, 7) && first.overlaps(fixed, 7));
     Lanes lanes;
     lanes.reset(2);
-    assert(lanes.place(first, false, 7) && first.row == 0);
-    assert(lanes.place(second, false, 7) && second.row == 0);
-    assert(lanes.place(fixed, true, 7) && fixed.row == 1);
+    assert(lanes.place(first, false, 7) && first.y == 0);
+    assert(lanes.place(second, false, 7) && second.y == 0);
+    assert(lanes.place(fixed, true, 7) && fixed.y == 1);
     assert(!lanes.place(reverse, false, 7));
     Motion later{12, 17, 450, 450, 100};
-    assert(lanes.place(later, false, 7) && later.row == 0);
+    assert(lanes.place(later, true, 7) && later.y == 1);
+
+    // At 150% DPI, e.g. "来了！😀" can be one pixel taller than
+    // "弹幕Ag" in Microsoft YaHei, and seven pixels taller in KaiTi.
+    Motion plain{0, 5, 0, 0, 125, 60};
+    Motion emoji{0, 5, 0, 0, 179, 61};
+    Motion small{0, 5, 0, 0, 125, 53};
+    for (bool bottom : {false, true}) {
+        lanes.reset(121);
+        assert(lanes.place(emoji, bottom, 7) && emoji.y == (bottom ? 60 : 0));
+        assert(lanes.place(plain, bottom, 7) && plain.y == (bottom ? 0 : 61));
+        assert(!lanes.place(small, bottom, 7));
+        lanes.reset(113);
+        assert(lanes.place(small, bottom, 7) && small.y == (bottom ? 60 : 0));
+        assert(lanes.place(plain, !bottom, 7) && plain.y == (bottom ? 0 : 53));
+    }
+    lanes.reset(60);
+    assert(!lanes.place(emoji, true, 7) && lanes.place(plain, false, 7));
+    lanes.reset(61);
+    assert(lanes.place(emoji, false, 7));
+    Motion other{0, 5, 200, 200, 50, 53};
+    assert(lanes.place(other, false, 7) && other.y == emoji.y);
+    assert(availableHeight(70, .75, 6) == 46);
+    lanes.reset(availableHeight(70, .75, 6));
+    assert(!lanes.place(plain, false, 7));
+    lanes.reset(availableHeight(88, .75, 6));
+    assert(lanes.place(plain, false, 7));
+    assert(availableHeight(10, .1, 6) == 0);
 
     Clock clock;
     assert(clock.sync(3, 5, 1, true));

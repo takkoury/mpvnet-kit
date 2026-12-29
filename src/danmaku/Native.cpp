@@ -25,7 +25,7 @@ struct Command {
         auto& s = value.style;
         s.family = node.field("font").string();
         s.scale = std::clamp(node.field("scale").number(1), .5, 2.);
-        s.fraction = std::clamp(node.field("area").number(.25), .1, 1.);
+        s.fraction = std::clamp(node.field("area").number(.25), 0., 1.);
         s.opacity = std::clamp(node.field("opacity").number(.95), 0., 1.);
         s.scrolling = std::clamp(node.field("scrolling").number(10), 1., 60.);
         s.fixed = std::clamp(node.field("fixed").number(5), 1., 60.);

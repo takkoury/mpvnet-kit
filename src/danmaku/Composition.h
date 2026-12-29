@@ -35,7 +35,7 @@ class Composition {
     Style style{};
     Mask mask{};
     float top = 0, pad = 0;
-    int rowHeight = 0, rows = 0;
+    int rowHeight = 0, available = 0;
     double last = -1;
     size_t next = 0;
     bool dirty = false;
@@ -131,18 +131,28 @@ class Composition {
         dirty = true;
     }
 
+    void positionY(Active& item) {
+        const auto& e = item.motion;
+        const float y = top + e.y;
+        // Keep whole labels clear of transient OSD, without interrupting
+        // their horizontal motion or changing the other labels' positions.
+        const bool fits = area.y + y >= mask.top && area.y + y + e.height <= mask.bottom;
+        check(item.visual->SetOffsetY(fits ? y : -float(e.height)));
+        dirty = true;
+    }
+
     void enter(size_t index, const Comment& c, double pos, double speed) {
-        if (!c.enabled(style) || visible.size() >= 128 || rows == 0) return;
+        if (!c.enabled(style) || visible.size() >= 128 || available < rowHeight) return;
         double end = c.start + (c.moving() ? style.scrolling : style.fixed);
         if (end <= pos) return;
         auto label = measure(c.text);
         size_t cost = size_t(label.w) * label.h;
         // Bound very long text and the live BGRA allocation even on large,
         // high-DPI displays. A skipped comment must not disable the renderer.
-        if (!label.layout || label.w > 8192 || label.h > rowHeight || pixels + cost > 16 * 1024 * 1024)
+        if (!label.layout || label.w > 8192 || label.h > available || pixels + cost > 16 * 1024 * 1024)
             return;
         float center = (area.w - label.w) * .5f;
-        Motion e{c.start, end, center, center, label.w};
+        Motion e{c.start, end, center, center, label.w, std::max(rowHeight, label.h)};
         if (c.mode == 0) { e.x0 = float(area.w); e.x1 = -float(label.w); }
         else if (c.mode == 3) { e.x0 = -float(label.w); e.x1 = float(area.w); }
         else if (center < 0) return;
@@ -152,20 +162,11 @@ class Composition {
         Active item{e, {}, cost};
         check(compositor->CreateVisual(&item.visual));
         check(item.visual->SetContent(tile.Get()));
-        check(item.visual->SetOffsetY(top + e.row * float(rowHeight)));
+        positionY(item);
         move(item, pos, speed);
         check(root->AddVisual(item.visual.Get(), TRUE, nullptr));
         visible.emplace(index, std::move(item));
         pixels += cost;
-    }
-
-    void clip(const Mask& bounds) {
-        mask = bounds;
-        int first = std::clamp(int(std::ceil((mask.top - area.y - top) / rowHeight)), 0, rows);
-        int limit = std::clamp(int(std::floor((mask.bottom - area.y - top) / rowHeight)), first, rows);
-        check(root->SetClip(D2D1::RectF(0, top + first * float(rowHeight),
-                                        float(area.w), top + limit * float(rowHeight))));
-        dirty = true;
     }
 
 public:
@@ -202,14 +203,14 @@ public:
                   DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 26.f * factor, L"zh-CN", &font));
             check(font->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP));
             pad = std::ceil(2.3f * factor);
-            // Include Latin glyphs as well as Chinese fallback metrics for
-            // families that cover only one of the two scripts.
+            // Minimum spacing for ordinary text. Mixed-script labels can
+            // reserve extra height without changing the font or other rows.
             rowHeight = measure("弹幕Ag").h;
             if (rowHeight <= 0) throw std::runtime_error("metrics");
         }
         top = std::ceil(4.f * area.pixels());
-        rows = std::max(0, int((area.h * style.fraction - top) / rowHeight));
-        if (rows == 0 && area.h >= top + rowHeight) rows = 1;
+        available = availableHeight(area.h, style.fraction, int(top));
+        check(root->SetClip(D2D1::RectF(0, top, float(area.w), top + available)));
         check(root->SetOffsetX(float(area.x)));
         check(root->SetOffsetY(float(area.y)));
         check(alpha->SetOpacity(float(style.opacity)));
@@ -218,12 +219,13 @@ public:
 
     void refresh(const std::vector<Comment>& data, double pos, double speed, bool restart, const Mask& bounds) {
         bool reset = last < 0 || pos < last - .001 || pos - last > 1 || mask.blocked != bounds.blocked;
-        if (reset || bounds != mask) clip(bounds);
+        const bool maskChanged = mask != bounds;
+        mask = bounds;
         if (reset) {
             check(root->RemoveAllVisuals());
             visible.clear();
             pixels = 0;
-            lanes.reset(rows);
+            lanes.reset(available);
             double since = pos - std::max(style.scrolling, style.fixed);
             auto first = std::lower_bound(data.begin(), data.end(), since,
                                           [](const Comment& e, double time) { return e.start < time; });
@@ -239,6 +241,7 @@ public:
                     it = visible.erase(it);
                     dirty = true;
                 } else {
+                    if (maskChanged) positionY(item);
                     if (restart) move(item, pos, speed);
                     ++it;
                 }

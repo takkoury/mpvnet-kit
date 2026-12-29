@@ -81,7 +81,7 @@ inline std::vector<Comment> parseEvents(std::string_view bytes) {
 struct Motion {
     double start, end;
     float x0, x1;
-    int width, row = 0;
+    int width, height = 1, y = 0;
 
     float at(double t) const { return x0 + float((t - start) / (end - start)) * (x1 - x0); }
     float velocity() const { return (x1 - x0) / float(end - start); }
@@ -96,22 +96,35 @@ struct Motion {
     }
 };
 
+inline int availableHeight(int videoHeight, double fraction, int top) {
+    return std::max(0, int(std::floor(videoHeight * fraction)) - top);
+}
+
 class Lanes {
-    std::vector<std::vector<Motion>> rows;
+    // Keep only live trajectories, sorted by their top edge in pixels.
+    // A fallback glyph may require more space than the normal line height.
+    std::vector<Motion> live;
+    int limit = 0;
 public:
-    void reset(int count) { rows.clear(); rows.resize(count); }
+    void reset(int height) { live.clear(); limit = height; }
     bool place(Motion& motion, bool bottom, float gap) {
-        for (size_t i = 0; i < rows.size(); i++) {
-            auto index = bottom ? rows.size() - 1 - i : i;
-            auto& lane = rows[index];
-            std::erase_if(lane, [&](const Motion& other) { return other.end <= motion.start; });
-            if (std::any_of(lane.begin(), lane.end(), [&](const Motion& x) { return motion.overlaps(x, gap); }))
-                continue;
-            motion.row = int(index);
-            lane.push_back(motion);
-            return true;
+        if (motion.height <= 0 || motion.height > limit) return false;
+        std::erase_if(live, [&](const Motion& other) { return other.end <= motion.start; });
+        int y = bottom ? limit - motion.height : 0;
+        for (size_t i = 0; i < live.size(); ++i) {
+            const auto& other = live[bottom ? live.size() - 1 - i : i];
+            if (!bottom && y + motion.height <= other.y) break;
+            if (other.y + other.height <= y || y + motion.height <= other.y ||
+                !motion.overlaps(other, gap)) continue;
+            // Moving past a conflict cannot cross a previously checked edge.
+            y = bottom ? other.y - motion.height : other.y + other.height;
+            if (y < 0 || y + motion.height > limit) return false;
         }
-        return false;
+        motion.y = y;
+        auto at = std::lower_bound(live.begin(), live.end(), y,
+                                   [](const Motion& other, int top) { return other.y < top; });
+        live.insert(at, motion);
+        return true;
     }
 };
 
