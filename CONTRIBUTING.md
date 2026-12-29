@@ -161,7 +161,7 @@ CI 只运行上述回归，不构建或发布正式发行件。涉及真实播�
 复用上方固定附件与源文件清单，使用本地 .NET 10 SDK 和 .NET Framework 4.7.2 引用程序集。使用全新的仓外位置，不需要 `--iscc`。
 
 ```powershell
-python -B dev-tools/build-portable-release.py --upstream D:/Inputs/mpv.net-v7.1.2.0-portable-x64.zip --destination D:/Builds/standard/package --output D:/Builds/standard/mpvnet-kit-0.8.0.exe
+python -B dev-tools/build-portable-release.py --upstream D:/Inputs/mpv.net-v7.1.2.0-portable-x64.zip --destination D:/Builds/standard/package --output D:/Builds/standard/mpvnet-kit-0.9.0.exe
 ```
 
 先核对预览，追加 `--apply` 才写入。构建报告记录输入、SDK、引用、维护程序、ZIP 和 EXE 摘要。程序编译文件逐项列在 [standard_package.py](dev-tools/standard_package.py)。标准版和便携版的播放入口均为原版 `mpvnet.exe`。旧启动器仅用于历史格式兼容。
@@ -188,10 +188,10 @@ FFmpeg 命令行程序由 [构建脚本](dev-tools/build-ffmpeg.sh) 从固定的
 用本次构建的完整 EXE 创建全新、未启动的便携实例。只选 FFmpeg、Python 和网络视频解析，不创建本机入口。按示例替换工作目录和文件名，先预览，检查通过后再写入。请保留同次构建输出的 JSON 报告。
 
 ```powershell
-$work = 'D:\Builds\kit-080'
-$exe = "$work\mpvnet-kit-0.8.0.exe"
+$work = 'D:\Builds\kit-090'
+$exe = "$work\mpvnet-kit-0.9.0.exe"
 $seed = "$work\seed"
-$zip = "$work\mpvnet-kit-0.8.0-portable.zip"
+$zip = "$work\mpvnet-kit-0.9.0-portable.zip"
 $playerZip = 'D:\Inputs\mpv.net-v7.1.2.0-portable-x64.zip'
 New-Item -Type Directory -Path $work -ErrorAction Stop
 python -B dev-tools/build-portable-release.py --upstream $playerZip --destination "$work\package" --output $exe --apply | Set-Content -Encoding utf8 "$work\build.json"
@@ -217,7 +217,7 @@ python -B dev-tools/build-portable-zip.py @inputs --apply
 
 ```powershell
 .\innosetup-6.7.4.exe /CURRENTUSER /LANG=English /PORTABLE=1 /NOICONS /TASKS="" /DIR="D:\BuildTools\Inno-6.7.4" /SILENT
-python -B dev-tools/build-portable-release.py --upstream D:/Inputs/mpv.net-v7.1.2.0-portable-x64.zip --backend inno --iscc D:/BuildTools/Inno-6.7.4/ISCC.exe --destination D:/Builds/mpvnet-kit/package --output D:/Builds/mpvnet-kit/mpvnet-kit-0.8.0.exe
+python -B dev-tools/build-portable-release.py --upstream D:/Inputs/mpv.net-v7.1.2.0-portable-x64.zip --backend inno --iscc D:/BuildTools/Inno-6.7.4/ISCC.exe --destination D:/Builds/mpvnet-kit/package --output D:/Builds/mpvnet-kit/mpvnet-kit-0.9.0.exe
 ```
 
 默认只预检，核对附件、宿主、核心、网页启动程序和简中资源。提供 `--iscc` 时一并核对工具链。追加 `--apply` 后才启动经过校验的编译器。构建在临时目录内生成完整的包树和一份确定性 ZIP，并把同一份 ZIP 及其 SHA-256 传给 [Inno Setup 脚本](src/inno-installer/setup.iss)。展开目录、EXE 和 SHA-256 校验文件写入全新的仓外位置。构建报告记录脚本、工具链、ZIP、EXE 和 manifest 的摘要，供发行核对。

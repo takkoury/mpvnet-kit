@@ -12,7 +12,7 @@
 | 网络播放主界面 `assets/screenshots/overview.png` | 展示 [Pastel＊Palettes「TITLE IDOL」动画 MV](https://www.bilibili.com/video/BV1y34y1z7uu/) 的播放画面及 B 站弹幕。画面与弹幕归各自权利人所有，不在本项目 MITNC-1.0 适用清单内 |
 | 含影视画面的界面演示图片 | `assets/screenshots/controls.png`、`assets/screenshots/playlist.png`、`assets/screenshots/subtitle.png`、`assets/screenshots/capture.webp` 包含 Ruri no Houseki 影视画面，源媒体权利归原权利人。这些图片不在本项目 MITNC-1.0 适用清单内 |
 | 旧版快捷键窗口截图 `assets/screenshots/hotkey.png` | 由维护者提供，用于历史版本说明，未列入本项目 MITNC-1.0 适用清单 |
-| 常用设置界面示意 `assets/screenshots/settings.png`、`assets/screenshots/settings-shortcuts.png` | 从本项目控件绘制，不含影视画面；采用本项目 MITNC-1.0 许可 |
+| 常用设置界面示意 `assets/screenshots/settings.png`、`assets/screenshots/settings-danmaku.png`、`assets/screenshots/settings-shortcuts.png` | 从本项目控件绘制，不含影视画面；采用本项目 MITNC-1.0 许可 |
 | 音轨选择器示意 `assets/screenshots/selector.png` | 从本项目选择器 ASS 输出离屏渲染，使用合成轨道信息，不含影视画面；采用本项目 MITNC-1.0 许可 |
 | 右键菜单示意 `assets/screenshots/context-menu.png` | 从真实宿主已打开的菜单控件离屏绘制，按实际屏幕坐标保留级联重叠；不含影视画面，采用本项目 MITNC-1.0 许可 |
 | 下列独立自有文件 | [MITNC-1.0](LICENSE)；第三方文件与派生修改排除 |
@@ -78,6 +78,7 @@
 - `LICENSES.md`
 - `README.md`
 - `assets/screenshots/settings.png`
+- `assets/screenshots/settings-danmaku.png`
 - `assets/screenshots/settings-shortcuts.png`
 - `assets/screenshots/selector.png`
 - `assets/screenshots/context-menu.png`
