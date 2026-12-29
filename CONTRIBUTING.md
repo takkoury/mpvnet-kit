@@ -35,6 +35,17 @@
 
 普通打包直接使用已提交的菜单 DLL，不要求安装者或打包者安装 SDK。修改 `src/context-menu/` 的构建输入时，需用本地 .NET 10 SDK 和兼容宿主重新生成运行资产；源码与 DLL 必须一起提交。完整命令、输入摘要及无网络构建说明见[扩展说明](src/context-menu/README.md)。构建输出仍放在全新的仓外目录，不在源码树生成 bin/obj；宿主程序集仅作编译引用，不随包分发。
 
+## 独立弹幕扩展构建
+
+普通打包直接使用 `config/extensions/KitDanmaku/` 下的一对 DLL。修改 `src/danmaku/` 后，在 Windows x64 上使用本地 .NET 10 SDK、Visual Studio 2022 C++ 工具和 Windows 10 或 11 SDK 离线重建。宿主与[菜单扩展](src/context-menu/README.md)相同，只读取程序集引用。
+
+```powershell
+python -B dev-tools/build-danmaku.py --host D:/Players/mpvnet.exe --output D:/Builds/danmaku-check
+python -B dev-tools/build-danmaku.py --host D:/Players/mpvnet.exe --output D:/Builds/danmaku-check --apply
+```
+
+第一条预览输入，第二条写入全新的仓外目录。核对 `build-evidence.json` 后将两份 DLL 一起复制到受管位置，与源码一并提交。托管入口记录全部构建输入及原生 DLL 的摘要，构包时核对两者。源码摘要只能检查版本是否一致。排布、时序、兼容回退与实播的检查见[测试说明](tests/README.md#独立弹幕)。
+
 ## 生成测试包
 
 ### 设置窗口预编译

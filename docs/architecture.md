@@ -369,6 +369,14 @@ Playlist普通侧窗通过`DWMWA_WINDOW_CORNER_PREFERENCE=DWMWCP_ROUND`请求Win
 
 DLL 是可重建的受管运行资产，源码和源码摘要随变更一并校验；普通包构建不执行 SDK。更新它沿用安装器的播放器运行检查、摘要、备份和还原，不写个人设置。真实跨 DPI、边缘翻转与键鼠焦点须单独验收；读取显示器 DPI 并不等于通过这些验收。
 
+## 独立弹幕合成
+
+[弹幕扩展](../src/danmaku/DanmakuExtension.cs)与菜单扩展使用同一宿主版本和公开的 `IExtension`。后台核对同目录原生模块与编译时摘要，在 UI 线程检查存活状态并传入宿主窗口和播放器句柄。[原生入口](../src/danmaku/Native.cpp)创建独立 libmpv 客户端，工作线程独占该客户端与图形资源，收到 shutdown 后退出。它只报告弹幕层状态，不写视频、音频、字幕或运动选项。
+
+空闲时只订阅 `user-data/mpvnet/danmaku/request`。请求提供本进程临时事件文件的受限名称、递增序号、样式和过滤值。扩展拒绝任意路径，按序号报告 `surface` 的状态。启用时才观察播放时间、暂停、缓冲、窗口几何和遮挡。隐藏或卸载释放图层、事件表和活动订阅。错误时先撤层再报告，只有所属请求可以回退。
+
+[时间与排布](../src/danmaku/Timeline.h)按媒体秒定位，稳态滚动由 Windows DirectComposition 连续执行，暂停、跳转、变速及明显漂移时重新对齐。[绘制](../src/danmaku/Composition.h)将逻辑字号按窗口 DPI 映射到物理像素，按实际视频区域和文字宽度排入可用行。滚动和固定弹幕共用碰撞检查。只为在场文字创建图面。面板打开时收起，控制栏和反馈按整行裁切。屏幕刷新、系统合成与播放负载共同决定用户实际看到的更新频率。
+
 ## 原生运动模式
 
 `motion-controls.lua`持有`motion.default-mode`的启动快照和实例内临时选择，通过`set-mode OFF|DISPLAY|BLEND`接收意图，发布`user-data/mpvnet/motion`。仅管理每媒体的`video-sync`与`interpolation`，在`on_preloaded`记录基础值，应用时回读完整组合，失败尝试恢复；不修改硬解、刷新率、tscale或其他画质属性。OFF恢复该媒体基准；输出不适用时回到基准并保留意图，后续适用媒体重新应用。

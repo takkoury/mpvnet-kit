@@ -26,7 +26,9 @@ def _digest(data):
 
 # Paths are case-folded to match package destinations on Windows. Each builder
 # owns its exact source list and metadata key; verification never runs the SDK.
+_DANMAKU = 'config/extensions/kitdanmaku/kitdanmaku'
 _ASSET_BUILDERS = {
+    _DANMAKU + '.dll': ('build-danmaku.py', 'src/danmaku'),
     'config/extensions/kitcontextmenu/kitcontextmenu.dll': ('build-context-menu.py', 'src/context-menu'),
     'config/helpers/kitsettings.exe': ('build-settings-window.py', '.'),
     'config/helpers/kitplaylistinput.exe': ('build-playlist-input.py', '.'),
@@ -35,7 +37,7 @@ _ASSET_BUILDERS = {
 }
 
 
-def _check_compiled_asset(source, destination, data):
+def _check_compiled_asset(source, destination, data, contents):
     entry = _ASSET_BUILDERS.get(destination.casefold())
     if entry is None:
         return
@@ -47,6 +49,10 @@ def _check_compiled_asset(source, destination, data):
     digest = builder.source_digest(source / inputs)
     if not matches_source_digest(data, digest, builder.SOURCE_METADATA_KEY):
         raise ValueError(f'{destination} does not match its sources; rebuild with {script}')
+    if destination.casefold() == _DANMAKU + '.dll':
+        native = contents.get(_DANMAKU + '.native.dll', b'')
+        if not builder.check_pair(data, native):
+            raise ValueError(f'{destination} needs the matching native DLL; rebuild with {script}')
 
 
 def _relative(value):
@@ -220,9 +226,13 @@ def read_source_contents(source, mapping):
         if not path.is_file():
             raise ValueError('missing source file: ' + src)
         data = path.read_bytes()
-        _check_compiled_asset(source, dst, data)
         contents[dst] = data
         entries.append({'path': dst, 'sha256': _digest(data), 'component': item['component'], 'origin': item['origin']})
+    assets = {path.casefold(): data for path, data in contents.items()}
+    if _DANMAKU + '.native.dll' in assets and _DANMAKU + '.dll' not in assets:
+        raise ValueError('danmaku native DLL requires the managed extension')
+    for dst, data in contents.items():
+        _check_compiled_asset(source, dst, data, assets)
     check_legacy_runtime_coverage(source, contents)
     return version, contents, entries
 

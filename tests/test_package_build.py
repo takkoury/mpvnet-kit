@@ -125,6 +125,33 @@ class PackageBuild(unittest.TestCase):
                 stage_package(source, destination, spec, apply=True)
             self.assertFalse(destination.exists())
 
+    def test_danmaku_requires_matching_managed_native_and_source_inputs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            managed = 'config/extensions/KitDanmaku/KitDanmaku.dll'
+            native = 'config/extensions/KitDanmaku/KitDanmaku.Native.dll'
+            source, spec, mapping = self.fixture(root, {name: (ROOT / name).read_bytes()
+                                                       for name in (native, managed)})
+            inputs = source / 'src/danmaku'
+            inputs.mkdir(parents=True)
+            for path in (ROOT / 'src/danmaku').iterdir():
+                if path.suffix in ('.csproj', '.cs', '.cpp', '.h'):
+                    (inputs / path.name).write_bytes(path.read_bytes())
+            destination = root / 'package'
+            stage_package(source, destination, spec)
+            for missing, error in ((managed, 'requires the managed'), (native, 'matching native')):
+                subset = [row for row in mapping['files'] if row['destination'] != missing]
+                with self.assertRaisesRegex(ValueError, error):
+                    package_lib.read_source_contents(source, dict(mapping, files=subset))
+            (source / native).write_bytes(b'MZ another build')
+            with self.assertRaisesRegex(ValueError, 'matching native'):
+                stage_package(source, destination, spec, apply=True)
+            (source / native).write_bytes((ROOT / native).read_bytes())
+            (inputs / 'Timeline.h').write_bytes(b'changed timeline')
+            with self.assertRaisesRegex(ValueError, 'does not match its sources'):
+                stage_package(source, destination, spec, apply=True)
+            self.assertFalse(destination.exists())
+
     def fixture(self, root, files=None):
         files = files or {
             'README.md': b'# Package\n\n[Guide](docs/guide.md#usage)\n',

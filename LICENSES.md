@@ -1,6 +1,6 @@
 # Component licenses
 
-本项目独立编写的代码、配置和公开文档采用根目录的 [MITNC-1.0 许可](LICENSE)。随包适用文件见下方清单。第三方组件及其派生修改遵循各自许可。菜单扩展 DLL 的源码位于源码仓库的 `src/context-menu/`，构建方法见 `CONTRIBUTING.md`。
+本项目独立编写的代码、配置和公开文档采用根目录的 [MITNC-1.0 许可](LICENSE)。随包适用文件见下方清单。第三方组件及其派生修改遵循各自许可。菜单与弹幕扩展的源码分别位于源码仓库的 `src/context-menu/` 和 `src/danmaku/`，构建方法见 `CONTRIBUTING.md`。
 
 | 组件 | 已保留的许可/说明 |
 | --- | --- |
@@ -94,6 +94,8 @@
 - `config/helpers/capture-media.ps1`
 - `config/helpers/media-info-window.ps1`
 - `config/extensions/KitContextMenu/KitContextMenu.dll`
+- `config/extensions/KitDanmaku/KitDanmaku.dll`
+- `config/extensions/KitDanmaku/KitDanmaku.Native.dll`
 - `config/helpers/media-info-data.cs`
 - `config/helpers/media-info-view.cs`
 - `config/scripts/media-info.lua`

@@ -32,6 +32,17 @@ python -B dev-tools/run-tests.py --profile core --suite network
 
 执行器先预检所选测试需要的条件，再运行测试。缺少必要条件、失败或意外跳过都会返回非零。返回零只表示此次所选测试通过。末尾摘要列出本次组及场景组合、执行、失败、跳过数量及原因。新增测试类必须归入一组，发现遗漏、重复归组或场景组合引用无效测试类时入口会停止。
 
+### 独立弹幕
+
+`core` 检查本地转换与包内两份 DLL 的配对。在 x64 Native Tools 命令行的全新仓外测试目录里，可独立检查文字间距、同向追尾、逆向滚动、固定弹幕、暂停、倍速、定位及输入校验。把示例源码路径换成本机检出。
+
+```powershell
+cl.exe /nologo /std:c++20 /utf-8 /EHsc /permissive- /W4 /WX /MT D:/src/mpvnet-kit/tests/danmaku/timeline.cpp /Fe:timeline.exe
+./timeline.exe
+```
+
+图形与宿主兼容性需要单独验证。使用生成包和隔离播放器，核对窗口缩放、全屏、暂停、定位、变速、切集和关闭。用低帧率素材分别观察视频和弹幕的运动，比较开启前后的音画同步、处理选项与丢帧。遮挡、字幕共存、缺少原生组件与真实观看感受需另行记录。
+
 ### 上游快捷键对照
 
 升级 mpv.net 时，取目标版本对应提交的 `src/MpvNet/InputHelp.cs`。只调整快捷键动作目录或命令快照时，使用当前锁定的播放器版本，可从[原生命令快照](fixtures/native-menu.json)的 `source` 字段找到对应源码。不要直接取上游默认分支的最新版。

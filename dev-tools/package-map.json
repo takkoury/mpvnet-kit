@@ -422,6 +422,18 @@
       "origin": "mpvnet-kit authors; MITNC-1.0; reproducible source in src/context-menu; scope in LICENSES.md"
     },
     {
+      "source": "config/extensions/KitDanmaku/KitDanmaku.dll",
+      "destination": "config/extensions/KitDanmaku/KitDanmaku.dll",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MITNC-1.0; reproducible source in src/danmaku; scope in LICENSES.md"
+    },
+    {
+      "source": "config/extensions/KitDanmaku/KitDanmaku.Native.dll",
+      "destination": "config/extensions/KitDanmaku/KitDanmaku.Native.dll",
+      "component": "author",
+      "origin": "mpvnet-kit authors; MITNC-1.0; reproducible source in src/danmaku; scope in LICENSES.md"
+    },
+    {
       "source": "config/script-opts/stats.conf",
       "destination": "config/script-opts/stats.conf",
       "component": "author",
