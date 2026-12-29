@@ -656,6 +656,12 @@
       "origin": "https://github.com/itKelis/MPV-Play-BiliBili-Comments"
     },
     {
+      "source": "config/scripts/bilibiliAssert/ass-track.lua",
+      "destination": "config/scripts/bilibiliAssert/ass-track.lua",
+      "component": "bilibili",
+      "origin": "https://github.com/itKelis/MPV-Play-BiliBili-Comments; local secondary track adapter"
+    },
+    {
       "source": "config/scripts/bilibiliAssert/main.lua",
       "destination": "config/scripts/bilibiliAssert/main.lua",
       "component": "bilibili",

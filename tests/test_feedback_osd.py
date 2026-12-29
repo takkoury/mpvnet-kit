@@ -45,6 +45,15 @@ timers[1].fn();eq(props['osd-msg1'],'')
 timers[2].fn();eq(props['osd-msg1'],'正在导出片段…');eq(#messages,2)
 ''')
 
+    def test_only_current_feedback_reserves_rows_until_it_expires(self):
+        self.run_case('''
+local key='user-data/mpvnet/feedback/message-lines'
+handlers.show('第一行\\n第二行','4');eq(props[key],2)
+handlers.show('新提示','2');timers[1].fn();eq(props[key],1)
+timers[2].fn();eq(props[key],0)
+handlers.show('新提示','2');events.shutdown();eq(props[key],0)
+''')
+
     def test_task_completion_and_concurrent_mode_survive_independently(self):
         self.run_case('''
 status('capture','导出中');status('subtitle','字幕调整');eq(props['osd-msg1'],'导出中\\n字幕调整')

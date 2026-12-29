@@ -575,18 +575,20 @@ def render_playback(args, width, height):
     if not args.reuse:
         filters = filter_patterns(args.filter, args.filter_file)
         cache_events(args.events, playback_events(getComments(args.cid, 25), filters))
-    ordinary = positioned = selected = 0
+    # White and colored counts for each ordinary type allow Lua to decide
+    # visibility on live filter changes without downloading or re-parsing XML.
+    counts = [0, 0, 0, 0]
+    positioned = 0
     ass = []
     for start, mode, color, size, text in cached_events(args.events):
         if mode == 7:
             positioned += 1
             category = 'a'
         else:
-            ordinary += 1
             category = 's' if mode in (0, 3) else 'f'
+            counts[(0 if category == 's' else 2) + (color != 0xffffff)] += 1
         if category not in args.show or (color != 0xffffff and 'c' not in args.show):
             continue
-        selected += 1
         if mode == 7:
             ass.append((start, 0, 0, text, 'bilipos', color, size, 0, 0))
         elif args.display == 'ass':
@@ -603,7 +605,7 @@ def render_playback(args, width, height):
         if written:
             with open(args.output, 'x', encoding='utf-8', errors='replace') as stream:
                 stream.write(result)
-    return ordinary, positioned, selected, written
+    return (*counts, positioned, written)
 
 
 def main():

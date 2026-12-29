@@ -122,20 +122,20 @@ class DanmakuTests(unittest.TestCase):
             <d p="10,5,25,16777215,0">top</d></i>'''
         compressed = zlib.compressobj(wbits=-15)
         self.response(compressed.compress(xml) + compressed.flush())
-        self.assertEqual(self.playback(filter_file=self.filter_file('^blocked$')), (6, 0, 6, 0))
+        self.assertEqual(self.playback(filter_file=self.filter_file('^blocked$')), (1, 3, 2, 0, 0, 0))
         self.assertFalse((self.directory / 'play.ass').exists())
         data = (self.directory / 'play.events').read_bytes()
         self.assertTrue(data.startswith(b'KitDanmaku/1\n0.000000\t0\t16777215\t25\ttest space line\n'))
         self.assertNotIn(b'private-id', data)
         self.assertNotIn(b'blocked', data)
         self.assertIn(b'\t3\t65535\t25\treverse\n', data)
-        self.assertEqual(self.playback(reuse=True, display='ass', show='f'), (6, 0, 2, 2))
+        self.assertEqual(self.playback(reuse=True, display='ass', show='f'), (1, 3, 2, 0, 0, 2))
         output = (self.directory / 'play.ass').read_text(encoding='utf8')
         self.assertIn('bottom', output)
         self.assertIn('top', output)
         self.assertNotIn('reverse', output)
-        self.assertEqual(self.playback(reuse=True, show='s'), (6, 0, 1, 0))
-        self.assertEqual(self.playback(reuse=True, show=''), (6, 0, 0, 0))
+        self.assertEqual(self.playback(reuse=True, show='s'), (1, 3, 2, 0, 0, 0))
+        self.assertEqual(self.playback(reuse=True, show=''), (1, 3, 2, 0, 0, 0))
         self.assertEqual(self.urlopen.call_count, 1)
         self.assertEqual(self.urlopen.call_args.kwargs['timeout'], 8)
 
@@ -145,16 +145,16 @@ class DanmakuTests(unittest.TestCase):
             <d p="0,7,25,0,0">[0,0,"1",3,"filtered"]</d>
             <d p="0,7,25,0,0">invalid</d>
             <d p="1,1,25,0,0">ordinary</d></i>''')
-        self.assertEqual(self.playback(filter='filtered'), (1, 1, 2, 1))
+        self.assertEqual(self.playback(filter='filtered'), (0, 1, 0, 0, 1, 1))
         output = (self.directory / 'play.ass').read_text(encoding='utf8')
         self.assertIn('advanced', output)
         self.assertNotIn('ordinary', output)
         self.assertNotIn('filtered', output)
-        self.assertEqual(self.playback(reuse=True, show='sc'), (1, 1, 1, 0))
+        self.assertEqual(self.playback(reuse=True, show='sc'), (0, 1, 0, 0, 1, 0))
 
     def test_empty_response_and_malformed_cache_cannot_trigger_another_download(self):
         self.response(b'<i><chatid>123</chatid></i>')
-        self.assertEqual(self.playback(), (0, 0, 0, 0))
+        self.assertEqual(self.playback(), (0, 0, 0, 0, 0, 0))
         events = self.directory / 'play.events'
         for bad in (b'old', b'KitDanmaku/1\n0\t8\t0\t25\tbad\n', b'KitDanmaku/1\n0\t0\t0\t25\tbroken'):
             events.write_bytes(bad)

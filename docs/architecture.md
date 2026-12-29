@@ -15,7 +15,7 @@ mpv.net 承载播放器窗口、原生菜单和 libmpv；`config/` 安装到播�
 | 播放列表 | [playlist-controls.lua](../config/scripts/playlist-controls.lua)通过 `-PayloadPath` 启动 [playlist-window.ps1](../config/helpers/playlist-window.ps1)，以 token 校验回传动作，并读取快捷键映射 | 真实队列和条目 ID 属于 mpv，窗口只维护搜索、选择和布局；[队列控制](../tests/test_playlist_controls.py)、[窗口与几何](../tests/test_playlist_window.py) |
 | 截图与片段 | [capture-controls.lua](../config/scripts/capture-controls.lua)以 `-PayloadPath` 调用 [capture-media.ps1](../config/helpers/capture-media.ps1)，将结果发布给控制栏 | Lua 持有 A/B、媒体代次、忙状态、所选格式和最近结果；helper 管理本次输出、FFmpeg 及临时文件；[单格式导出](../tests/test_capture_single_format.py) |
 | 画面增强 | [enhancement-controls.lua](../config/scripts/enhancement-controls.lua)接收 `set-preset`，发布 `user-data/mpvnet/enhancement` | 实例保留选择，每个媒体重新捕获基准；写入受控属性失败时尝试回滚；[增强回归](../tests/test_enhancement_controls.py) |
-| 外部组件与本机路径 | [mpvnet-paths.lua](../config/script-modules/mpvnet-paths.lua)读取可选路径；[thumbfast.lua](../config/scripts/thumbfast.lua)管理缩略图子进程；[弹幕入口](../config/scripts/bilibiliAssert/main.lua)调用随包转换器 | 本机路径文件属于用户；缩略图及弹幕任务由各自组件清理，弹幕使用独立副字幕轨；[弹幕转换](../tests/test_danmaku.py)，第三方边界见 [LICENSES](../LICENSES.md) |
+| 外部组件与本机路径 | [mpvnet-paths.lua](../config/script-modules/mpvnet-paths.lua)读取可选路径；[thumbfast.lua](../config/scripts/thumbfast.lua)管理缩略图子进程；[弹幕入口](../config/scripts/bilibiliAssert/main.lua)调用随包转换器 | 本机路径文件属于用户；缩略图及弹幕任务由各自组件清理，普通弹幕使用独立合成层，ASS 按需借用空闲次字幕轨；[弹幕转换](../tests/test_danmaku.py)，第三方边界见 [LICENSES](../LICENSES.md) |
 | 标准安装、加装与便携安装 | 默认 WPF 窗口与命令行共用 [SetupEngine](../src/installer/Core/SetupEngine.cs)。[Operation](../src/installer/Core/Operation.cs) 核对计划，[Transaction](../src/installer/Core/Transaction.cs) 提交或恢复 | [安装记录](../src/installer/Core/Installation.cs)保存实例和文件归属。检查更新、撤回、外壳及旧版加装，用 [`--suite installer`](../tests/README.md#标准安装加装与便携安装) |
 | 旧版配置维护 | [Inno Setup 向导](../src/inno-installer/setup.iss)、[展开包窗口](../tools/installer.ps1)和 [maintain.ps1](../tools/maintain.ps1) 共用 [maintenance.psm1](../tools/maintenance.psm1) | 旧收据、备份和未完成操作由原维护程序处理。用 [`--suite installer-legacy`](../tests/README.md#安装维护条件) 检查目标识别、旧版备份、维护事务和用户设置保留 |
 | 构建与发行准备 | [build-portable-release.py](../dev-tools/build-portable-release.py) 生成完整离线 EXE。[build-portable-zip.py](../dev-tools/build-portable-zip.py) 从同次安装生成的便携版创建可直接运行的 ZIP。[build-package.py](../dev-tools/build-package.py) 和 [prepare-release.py](../dev-tools/prepare-release.py) 用于配置包及测试 ZIP | [package-map.json](../dev-tools/package-map.json) 列出随包文件，[package_lib.py](../dev-tools/package_lib.py) 校验路径、预编译资产和文档。上游附件另按固定摘要校验，见[安装与恢复](#安装与恢复)和[构建回归](../tests/test_package_build.py) |
@@ -92,7 +92,7 @@ mpv 持有真实队列、轨道和缓存。yt-dlp 与 mpv 内置的 ytdl_hook �
 
 [feedback-osd.lua](../config/scripts/feedback-osd.lua)继续通过既有`feedback_osd/show(text, seconds)`接收短消息，先暂时撤下自身持续文字，再交给原生`mp.osd_message`；秒数校验与持续槽顺序取自同一反馈Module。尚未发布`user-data/mpvnet/feedback/ready=true`时，客户端直接用原生短消息回退。原有未纳入该协议的3秒错误和20秒属性详情不变，不增加通用事件总线或动态槽注册。
 
-持续状态分别由Capture写`user-data/mpvnet/feedback/capture`、字幕控制器写`subtitle`，只包含固定中文及字幕数值，不含媒体路径。导出开始／终止更新Capture槽；换媒体不取消已有导出。字幕进入／调整更新字幕槽，退出／还原／媒体结束清除；模式外单次调整只显示短消息。显式进入或调整也发送短反馈以即时替换上一条，随后同一状态保留。弹幕控制器另写`danmaku`槽，沿已有请求代次从加载持续到成功／失败；换媒体、主动替换或退出取消时清除，旧回调只清理其自己的输出，不能清掉新状态。加载成功提示不等于存在可见弹幕；原自动显示与最小数量条件保持。各槽按直播、缓冲、导出、弹幕、字幕顺序组合，真实任务与媒体状态仍属于原模块。
+持续状态分别由Capture写`user-data/mpvnet/feedback/capture`、字幕控制器写`subtitle`，只包含固定中文及字幕数值，不含媒体路径。导出开始／终止更新Capture槽；换媒体不取消已有导出。字幕进入／调整更新字幕槽，退出／还原／媒体结束清除；模式外单次调整只显示短消息。显式进入或调整也发送短反馈以即时替换上一条，随后同一状态保留。弹幕控制器另写`danmaku`槽，沿已有请求代次从加载持续到成功／失败；换媒体、主动替换或退出取消时清除，旧回调只清理其自己的输出，不能清掉新状态。加载成功提示不等于存在可见弹幕。短消息有效时发布 `user-data/mpvnet/feedback/message-lines` 供合成层让出顶部，取消或到期只清除本代行数。各槽按直播、缓冲、导出、弹幕、字幕顺序组合，真实任务与媒体状态仍属于原模块。
 
 协调器借用原生`osd-msg1`承载持续文字，保留并拼接用户原值；临时隐藏时恢复原值。只在当前值仍等于自己上次写入的值时恢复，外部改动后本轮停止写入，所有持续槽清空后才允许新一轮借用。`osd-level`不为1、控制台或自有选择器打开时只让出自身持续文字，不改用户OSD等级。重复短消息使旧计时回调失效；任务结束后计时器不得恢复已清除状态；退出仅清理自有计时和选项借用。
 
@@ -174,7 +174,7 @@ LRC沿原生按整数秒定位，清理HTML/ASS文本格式及绘图，按时间
 
 ### 常用设置基础
 
-[user-settings 模型](../config/script-modules/user-settings.lua)、[控制层](../config/scripts/user-settings.lua)和 [WPF 窗口](../config/helpers/settings-window.cs)提供九类常用设置及工具入口，完整清单和生效规则见[配置说明](configuration.md#常用设置)。`user_settings/open` 对应“工具与设置 > 常用设置…”及稳定动作 `tools.settings-editor`，不新增默认按键。高级配置编辑器和原生快捷键编辑器仍由宿主承载。
+[user-settings 模型](../config/script-modules/user-settings.lua)、[控制层](../config/scripts/user-settings.lua)和 [WPF 窗口](../config/helpers/settings-window.cs)提供十类常用设置及工具入口，完整清单和生效规则见[配置说明](configuration.md#常用设置)。`user_settings/open` 对应“工具与设置 > 常用设置…”及稳定动作 `tools.settings-editor`，不新增默认按键。高级配置编辑器和原生快捷键编辑器仍由宿主承载。
 
 `mpvnet-user.json` 继续使用 schema 1 和平面 `settings` 对象。字段类型、数值范围、选项、搜索词、分组和时机由 Lua 模型定义；窗口按元数据构造控件并持各页草稿和载入 revision。模型复用原文 JSON 解析器，只替换本页字段，其他域和未知值保留原文。false、0、空字符串是显式值，保存请求中的 null 表示删除覆盖；新字段即使等于当前默认也保留显式选择，只有原有两项缩放继续沿用等默认省略的兼容行为。恢复默认先改草稿，保存后删除覆盖，不写受管配置。
 
@@ -370,6 +370,14 @@ Playlist普通侧窗通过`DWMWA_WINDOW_CORNER_PREFERENCE=DWMWCP_ROUND`请求Win
 DLL 是可重建的受管运行资产，源码和源码摘要随变更一并校验；普通包构建不执行 SDK。更新它沿用安装器的播放器运行检查、摘要、备份和还原，不写个人设置。真实跨 DPI、边缘翻转与键鼠焦点须单独验收；读取显示器 DPI 并不等于通过这些验收。
 
 ## 独立弹幕合成
+
+[弹幕入口](../config/scripts/bilibiliAssert/main.lua)持有本实例的临时显隐意图和当前媒体的加载任务。选择器和右键菜单不持有弹幕状态。优先使用随媒体出现的弹幕 XML 轨道标识，浏览器传入的 `cid` 仅供对应输入使用。显式 `load-danmaku` 继续接受单个数字 CID。一次仅保留一个任务，异步返回时同时核对任务、媒体和当前会话。退出、超时或换片后，旧回调只能清理自己的文件。
+
+[转换器](../config/scripts/bilibiliAssert/Danmu2Ass.py)按 CID 读取公开 XML，校验来源、大小和内容，先过滤关键词再写每媒体独立的 UTF-8 临时事件表。表头为 `KitDanmaku/1`，其后每行依次是媒体秒、类型、RGB 整数、原始字号和正文，以制表符分隔。只保留普通和定位弹幕，不执行脚本。子进程只回传白色／彩色滚动、白色／彩色固定、定位及已写入 ASS 的数量。切换类型和样式优先更新独立层。确需重建 ASS 时，使用同一份事件表和新输出路径，禁止再次下载。
+
+常用设置复用 `user-settings.owner`。自动显示读取实例首次快照，D 只记住成功切换后的意图，其他字段按预览、取消和提交更新。普通弹幕的显示比例从顶部算起，防挡字幕启用时上限为 75%。滚动时间按 10 秒除以速度倍率计算。禁用的类型全部滤掉时不创建合成设备。旧配置的字体或字号自定义默认保留 ASS，原来的 `fps_vf` 只用于识别旧配置。弹幕控制器不再读写视频滤镜。
+
+[次字幕适配](../config/scripts/bilibiliAssert/ass-track.lua)只为定位弹幕和兼容显示管理自有轨道。加入前后核对主字幕与次槽，在 `on_unload` 仍可识别轨道时恢复自有设置，`end-file` 和 shutdown 兜底。自动加载产生的 ASS 轨才标记可随画质重载。独立层启动超时、组件缺失或图形失败可在本媒体改用 ASS。次槽已有其他字幕时保留原选择。若仅定位弹幕无法显示，普通弹幕可以继续播放。
 
 [弹幕扩展](../src/danmaku/DanmakuExtension.cs)与菜单扩展使用同一宿主版本和公开的 `IExtension`。后台核对同目录原生模块与编译时摘要，在 UI 线程检查存活状态并传入宿主窗口和播放器句柄。[原生入口](../src/danmaku/Native.cpp)创建独立 libmpv 客户端，工作线程独占该客户端与图形资源，收到 shutdown 后退出。它只报告弹幕层状态，不写视频、音频、字幕或运动选项。
 

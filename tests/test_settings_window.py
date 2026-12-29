@@ -45,6 +45,17 @@ def complete_state():
     add('sub-visibility', 'subtitles', '打开视频时显示字幕', 'boolean', True, 'next-media', section='下一媒体')
     add('sub-font', 'subtitles', '字幕字体', 'string', 'sans-serif', 'preview', section='字幕外观')
     add('sub-pos', 'subtitles', '字幕位置', 'number', 100, 'preview', display='position', min=0, max=100, slider_min=0, slider_max=100, step=1, section='字幕外观')
+    add('danmaku.autoplay', 'danmaku', '自动显示弹幕', 'boolean', True, 'startup', section='播放')
+    add('danmaku.renderer', 'danmaku', '显示方式', 'choice', 'independent', 'preview', section='播放',
+        choices=[dict(value='independent', label='独立弹幕'), dict(value='ass', label='兼容模式（ASS）')])
+    for key, label, default, low, high, step in (('area', '显示区域', .25, .1, 1, .05),
+            ('opacity', '不透明度', .95, .1, 1, .05), ('scale', '弹幕字号', 1, .5, 2, .05),
+            ('speed', '滚动速度', 1, .5, 2, .1)):
+        add('danmaku.' + key, 'danmaku', label, 'number', default, 'preview', display='percent',
+            min=low, max=high, slider_min=low, slider_max=high, step=step, section='观看效果')
+    add('danmaku.protect', 'danmaku', '防挡字幕', 'boolean', True, 'preview', section='观看效果')
+    for key, label in [('scroll', '滚动弹幕'), ('still', '固定弹幕'), ('color', '彩色弹幕'), ('advanced', '高级弹幕')]:
+        add('danmaku.' + key, 'danmaku', label, 'boolean', True, 'preview', section='显示类型')
     add('alang', 'audio', '音轨语言顺序', 'string', 'zh,en', 'next-media', section='音轨')
     add('volume', 'audio', '启动音量', 'number', 80, 'startup', display='number', min=0, max=1000, slider_min=0, slider_max=100, step=1)
     add('mute', 'audio', '启动静音', 'boolean', False, 'startup')
@@ -72,6 +83,7 @@ def complete_state():
              'modernz.scalewindowed', 'modernz.scalefullscreen', 'modernz.hidetimeout', 'modernz.keeponpause', 'modernz.chapter_fmt',
              'modernz.persistent_progress', 'modernz.timecurrent', 'modernz.timems', 'enhancement.default-preset', 'motion.default-mode',
              'hwdec', 'capture_root', 'ffmpeg_path', 'python_path', 'mpv_path']
+    order[5:5] = [f['id'] for f in result['fields'] if f['page'] == 'danmaku']
     result['fields'].sort(key=lambda field: order.index(field['id']))
     return result
 
@@ -507,6 +519,9 @@ class SettingsWindow(unittest.TestCase):
     def test_complete_catalog_renders_every_page_with_correct_controls(self):
         expected = {
             'subtitles': {'slang': 'Button', 'sub-visibility': 'CheckBox', 'sub-font': 'Button', 'sub-pos': 'SettingsSlider'},
+            'danmaku': {'danmaku.autoplay': 'CheckBox', 'danmaku.renderer': 'ComboBox', 'danmaku.area': 'SettingsSlider',
+                        'danmaku.opacity': 'SettingsSlider', 'danmaku.scale': 'SettingsSlider', 'danmaku.speed': 'SettingsSlider',
+                        'danmaku.advanced': 'CheckBox'},
             'audio': {'alang': 'Button', 'volume': 'SettingsSlider', 'mute': 'CheckBox', 'audio.default-mode': 'ComboBox'},
             'window': {'fullscreen': 'CheckBox', 'ontop': 'CheckBox'},
             'controlbar': {'modernz.hidetimeout': 'SettingsSlider', 'modernz.keeponpause': 'ComboBox', 'modernz.timems': 'CheckBox'},
@@ -517,13 +532,37 @@ class SettingsWindow(unittest.TestCase):
             with self.subTest(page=page):
                 data = self.run_window([dict(op='page', page=page)], complete_state(), width=760, height=640)
                 self.assertEqual(data['pages'], list(expected))
-                self.assertEqual(data['navigation_labels'], ['字幕', '声音', '窗口', '控制栏', '画面', '解码', '快捷键', '组件', '高级'])
+                self.assertEqual(data['navigation_labels'], ['字幕', '弹幕', '声音', '窗口', '控制栏', '画面', '解码', '快捷键', '组件', '高级'])
                 for key, kind in controls.items(): self.assertEqual(data['editor_types'][key], kind)
-                self.assertEqual(data['preview_visible'], page in ('subtitles', 'controlbar'))
+                self.assertEqual(data['preview_visible'], page in ('subtitles', 'danmaku', 'controlbar'))
                 self.assertTrue(data['row_alignment'])
                 self.assertTrue(data['layout_valid'])
                 if page == 'subtitles':
                     self.assertTrue(data['label_content_fits']['sub-visibility'])
+
+    def test_danmaku_narrow_layout_sample_filter_and_independent_draft(self):
+        steps = [dict(op='slide', id='danmaku.scale', percent=150),
+                 dict(op='slide', id='danmaku.opacity', percent=65),
+                 dict(op='choose', id='danmaku.color', index=0),
+                 dict(op='choose', id='danmaku.autoplay', index=0)]
+        data = self.run_window(steps, complete_state(), width=760, height=600, render=True)
+        self.assertTrue(data['navigation_fits'])
+        self.assertTrue(data['row_alignment'])
+        self.assertTrue(all(data['label_content_fits'].values()))
+        self.assertEqual(data['section_headers'], ['播放', '观看效果', '显示类型'])
+        self.assertEqual(data['danmaku_size'], 39)
+        self.assertEqual(data['danmaku_opacity'], .65)
+        self.assertEqual(data['scale_labels']['danmaku.scale'], '150%')
+        self.assertEqual(data['dirty_pages'], ['danmaku'])
+        self.assertEqual([args[4] for args in data['sent'] if args[2] == 'preview'],
+                         ['danmaku.scale', 'danmaku.opacity', 'danmaku.color'])
+        self.assertIn('25%', data['field_details']['danmaku.protect'])
+        self.assertIn('新实例', data['field_details']['danmaku.autoplay'])
+        data = self.run_window(steps + [dict(op='undo')], complete_state())
+        self.assertEqual(data['dirty_pages'], [])
+        self.assertEqual(data['danmaku_size'], 26)
+        self.assertEqual(data['danmaku_opacity'], .95)
+        self.assertTrue(data['navigation_fits'])
 
     def test_startup_audio_mode_has_option_guidance_and_saves_without_preview(self):
         field = 'audio.default-mode'

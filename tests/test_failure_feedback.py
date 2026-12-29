@@ -174,7 +174,9 @@ class DanmakuFailureFeedback(unittest.TestCase):
         cls.source = DANMAKU.read_text(encoding='utf-8')
         cls.prelude = 'local feedback_module = ' + feedback_module() + r'''
 local messages, logs, calls, removed, durations, commands = {}, {}, {}, {}, {}, {}
-local properties, events = {}, {}
+local properties, events, timers, handlers, observers = {}, {}, {}, {}, {}
+local opt_cid
+local hooks={}
 local tracks, file_meta = {}, nil
 local callback = nil
 local media_path = 'https://private.test/video?token=secret'
@@ -189,8 +191,16 @@ local mp = {
     get_property_native=function(name) if name=='track-list' then return tracks end;return properties[name] end,
     set_property=function(name,value) properties[name]=value;return true end,
     set_property_native=function(name,value) properties[name]=value;return true end,
-    commandv=function(...) local args={...};commands[#commands+1]=args;if args[1]=='sub-add' then tracks[#tracks+1]={type='sub',id=7,title='Bilibili Danmaku'} end;return true end,
-    get_opt=function() return nil end,
+    commandv=function(...)
+        local args={...};commands[#commands+1]=args
+        if args[1]=='sub-add' then
+            tracks[#tracks+1]={type='sub',id=7,title='Bilibili Danmaku',['external-filename']=args[2]}
+        elseif args[1]=='sub-remove' then
+            for i,row in ipairs(tracks) do if row.type=='sub' and row.id==args[2] then table.remove(tracks,i);break end end
+        end
+        return true
+    end,
+    get_opt=function() return opt_cid end,
     get_time=function() return 1 end,
     get_script_directory=function() return 'private-script-path' end,
     command_native=function(args) assert(args[1]=='expand-path'); return args[2] end,
@@ -198,17 +208,30 @@ local mp = {
     abort_async_command=function() end,
     osd_message=function(text,duration) messages[#messages+1]=text;durations[#durations+1]=duration end,
     msg={info=function(text) logs[#logs+1]=text end},
-    register_event=function(name,fn) events[name]=fn end, observe_property=function() end,
-    register_script_message=function() end, add_key_binding=function() end,
+    register_event=function(name,fn)
+        local previous=events[name]
+        events[name]=function() if previous then previous() end;fn() end
+    end,
+    observe_property=function(name,_,fn) observers[name]=fn end,
+    add_timeout=function(seconds,fn)
+        local timer={seconds=seconds,fn=fn,kill=function(self) self.stopped=true end}
+        timers[#timers+1]=timer
+        return timer
+    end,
+    register_script_message=function(name,fn) handlers[name]=fn end, add_key_binding=function() end,
+    add_hook=function(name,_,fn) hooks[name]=fn end,
 }
 package.loaded['mp']=mp
 package.loaded['mp.utils']={join_path=function(a,b) return a..'/'..b end,
     file_info=function() return file_meta end}
 package.loaded['mp.options']={read_options=function() end}
+local real_dofile=dofile
 local dofile=function(path)
     if path == '~~/script-modules/feedback.lua' then return feedback_module end
+    if path == 'private-script-path/ass-track.lua' then return real_dofile(ASS_SCRIPT) end
+    if path == '~~/script-modules/user-settings.lua' then return real_dofile(SETTINGS_MODEL) end
     assert(path == '~~/script-modules/mpvnet-paths.lua', 'unexpected dofile '..path)
-    return {options={python_path=''}, private_tool=function() end}
+    return {options={python_path=''}, private_tool=function() end,temp_directory=function() return 'owned-temp' end}
 end
 local os={time=function() return 1 end,getenv=function() return 'owned-temp' end,
     remove=function(path) removed[#removed+1]=path end}
@@ -216,7 +239,9 @@ local function eq(a,b) assert(a==b,tostring(a)..' ~= '..tostring(b)) end
 '''
 
     def run_case(self, body):
-        self.lua.execute(self.prelude + self.source + body, 'danmaku/failure-feedback')
+        prelude = self.prelude.replace('ASS_SCRIPT', json.dumps((DANMAKU.parent / 'ass-track.lua').as_posix()))
+        prelude = prelude.replace('SETTINGS_MODEL', json.dumps((ROOT / 'config/script-modules/user-settings.lua').as_posix()))
+        self.lua.execute(prelude + self.source + '\n' + body, 'danmaku/failure-feedback')
 
     def test_only_explicit_spawn_failure_points_to_python_path(self):
         for success, result, expected in (
@@ -231,7 +256,7 @@ local function eq(a,b) assert(a==b,tostring(a)..' ~= '..tostring(b)) end
 Danmaku_process('123');eq(#calls,1)
 callback(%s,%s,'private-path https://private.test/?token=secret')
 eq(messages[#messages],%s);eq(durations[#durations],4)
-eq(properties['user-data/mpvnet/feedback/danmaku'],'');eq(#removed,1)
+eq(properties['user-data/mpvnet/feedback/danmaku'],'');eq(#removed,2);assert(removed[1]:match('%%.ass$'));assert(removed[2]:match('%%.events$'))
 for _,text in ipairs(messages) do assert(not text:find('private',1,true)) end
 for _,text in ipairs(logs) do assert(not text:find('private',1,true)) end
 ''' % (success, result, json.dumps(expected, ensure_ascii=False)))
@@ -241,7 +266,7 @@ for _,text in ipairs(logs) do assert(not text:find('private',1,true)) end
 Danmaku_process('123');local old_callback=callback
 Danmaku_terminate();local count=#messages
 old_callback(true,{status=-3,error_string='init'})
-eq(#messages,count);eq(#logs,0);eq(#removed,1)
+eq(#messages,count);eq(#logs,0);eq(#removed,3);eq(removed[1],removed[3])
 assert(removed[1]:find('owned-temp/bilibili-',1,true)==1)
 ''')
 
@@ -261,7 +286,7 @@ eq(messages[#messages],'弹幕加载失败');eq(durations[#durations],4)
 o.log_osd=true;file_meta={is_file=true,size=2400}
 properties.sid='1';properties['secondary-sid']='no'
 Danmaku_process('123');eq(messages[1],'正在加载弹幕…');eq(durations[1],1.5)
-callback(true,{status=0})
+callback(true,{status=0,stdout='KitDanmaku/1 12 0 0 0 0 12'})
 eq(properties['user-data/mpvnet/feedback/danmaku'],'')
 eq(messages[#messages],'弹幕已加载');eq(durations[#durations],2)
 eq(properties.sid,'1');eq(properties['secondary-sid'],7)
@@ -304,7 +329,7 @@ eq(#commands,0);eq(#messages,0)
 file_meta={is_file=true,size=2400};Danmaku_process('123')
 properties['secondary-sid']='3';properties['secondary-sub-visibility']=true
 properties['secondary-sub-ass-override']='force'
-callback(true,{status=0})
+callback(true,{status=0,stdout='KitDanmaku/1 12 0 0 0 0 12'})
 eq(#commands,0);eq(properties['secondary-sid'],'3')
 eq(properties['secondary-sub-visibility'],true);eq(properties['secondary-sub-ass-override'],'force')
 eq(messages[#messages],'次字幕已占用，无法加载弹幕');eq(durations[#durations],4)
@@ -321,7 +346,7 @@ tracks={{type='audio',id=1,lang='danmaku',['external-filename']=source},
 events['file-loaded']()
 eq(#calls,1);eq(calls[1].args[#calls[1].args],'123')
 eq(commands[1][1],'sub-remove');eq(commands[1][2],4)
-callback(true,{status=0})
+callback(true,{status=0,stdout='KitDanmaku/1 12 0 0 0 0 12'})
 eq(properties['user-data/mpvnet/danmaku/reloadable-track'],7)
 events['end-file']()
 eq(properties['user-data/mpvnet/danmaku/reloadable-track'],false)
@@ -333,16 +358,134 @@ file_meta={is_file=true,size=2400};properties['secondary-sid']='no'
 properties['secondary-sub-visibility']=true;properties['secondary-sub-ass-override']='force'
 local set=mp.set_property_native
 mp.set_property_native=function(name,value) if name=='secondary-sid' then return false end;return set(name,value) end
-Danmaku_process('123');callback(true,{status=0})
+Danmaku_process('123');callback(true,{status=0,stdout='KitDanmaku/1 12 0 0 0 0 12'})
 eq(messages[#messages],'弹幕加载失败');eq(durations[#durations],4)
 eq(properties['user-data/mpvnet/feedback/danmaku'],'')
 eq(properties['secondary-sub-visibility'],true);eq(properties['secondary-sub-ass-override'],'force')
-eq(commands[#commands][1],'sub-remove');eq(commands[#commands][2],7);eq(#removed,1)
+eq(commands[#commands][1],'sub-remove');eq(commands[#commands][2],7);events['end-file']();eq(#removed,2)
 for _,text in ipairs(messages) do assert(text~='弹幕已加载') end
+""")
+
+    def test_native_layer_and_hotkey_leave_existing_subtitles_and_video_untouched(self):
+        self.run_case("""
+properties[surface]='idle'
+properties.sid='8';properties['secondary-sid']='3';properties['secondary-sub-visibility']=false
+properties['secondary-sub-ass-override']='strip';o.fps_vf=true
+Danmaku_process('123');callback(true,{status=0,stdout='KitDanmaku/1 12 0 0 0 0 0'})
+eq(#commands,0);eq(properties[request].area,.25);eq(properties[request].scale,1)
+eq(properties[request].scrolling,10);eq(properties[request].opacity,.95)
+local first=properties[request].serial
+observers[surface](surface,'active:'..first..':1000x500')
+eq(timers[#timers].stopped,true)
+Danmaku_toggle();eq(properties[request],false);eq(intent,false)
+hooks.on_unload();events['end-file']()
+Danmaku_toggle();eq(intent,false);eq(messages[#messages],'无可用弹幕')
+Danmaku_process('456');callback(true,{status=0,stdout='KitDanmaku/1 9 0 0 0 0 0'})
+eq(properties[request],false);eq(properties[root..'status'].shown,false)
+Danmaku_toggle();assert(properties[request].serial>first);eq(intent,true)
+observers[surface](surface,'failed:'..first);eq(#calls,2)
+events.shutdown();eq(properties[request],false)
+eq(#commands,0);eq(properties.sid,'8');eq(properties['secondary-sid'],'3')
+eq(properties['secondary-sub-visibility'],false);eq(properties['secondary-sub-ass-override'],'strip')
+""")
+
+    def test_fault_falls_back_once_and_retries_only_after_the_subtitle_slot_is_free(self):
+        self.run_case("""
+properties[surface]='idle';properties['secondary-sid']='3'
+properties['secondary-sub-visibility']=false;properties['secondary-sub-ass-override']='strip'
+Danmaku_process('123',true);callback(true,{status=0,stdout='KitDanmaku/1 12 0 0 0 0 0'})
+local id=properties[request].serial
+observers[surface](surface,'failed:'..id)
+eq(properties[request],false);eq(properties['secondary-sid'],'3');eq(#calls,1)
+eq(properties[root..'status'].fallback,true);eq(properties[root..'status'].shown,false)
+Danmaku_toggle();eq(#calls,1);eq(intent,nil)
+properties['secondary-sid']='no';Danmaku_toggle();eq(#calls,2)
+assert(table.concat(calls[2].args,' '):find('--reuse',1,true));eq(intent,nil)
+file_meta={is_file=true};callback(true,{status=0,stdout='KitDanmaku/1 12 0 0 0 0 9'})
+eq(intent,true);eq(properties['secondary-sid'],7);eq(properties['secondary-sub-visibility'],true)
+eq(properties[root..'reloadable-track'],7);eq(properties[root..'status'].mode,'ass')
+observers[surface](surface,'failed:'..id);eq(#calls,2)
+hooks.on_unload()
+eq(properties['secondary-sid'],'no');eq(properties['secondary-sub-visibility'],false)
+eq(properties['secondary-sub-ass-override'],'strip');eq(properties[root..'reloadable-track'],false)
+tracks={};events['end-file']();eq(properties['secondary-sub-ass-override'],'strip')
+""")
+
+    def test_timeout_and_retired_worker_never_displace_new_media(self):
+        self.run_case("""
+properties[surface]='idle'
+Danmaku_process('123');local late=callback;timers[#timers].fn()
+eq(messages[#messages],'弹幕加载超时');eq(active,nil)
+Danmaku_process('456');callback(true,{status=0,stdout='KitDanmaku/1 1 0 0 0 0 0'})
+local id=properties[request].serial
+local startup=timers[#timers].fn;local count=#messages
+late(true,{status=0,stdout='KitDanmaku/1 8 0 0 0 0 0'})
+eq(id,properties[request].serial);eq(#messages,count)
+Danmaku_toggle();startup();eq(#calls,2);eq(properties[request],false)
+Danmaku_toggle();timers[#timers].fn();eq(#calls,3)
+local job=callback;hooks.on_unload();job(true,{status=0,stdout='KitDanmaku/1 1 0 0 0 0 1'})
+eq(properties[request],false);eq(#commands,0)
+""")
+
+    def test_controlled_preview_and_cancel_do_not_download_comments_again(self):
+        self.run_case("""
+properties[surface]='idle'
+Danmaku_process('123');callback(true,{status=0,stdout='KitDanmaku/1 12 0 0 0 0 0'})
+local function preview(key,v)
+    handlers['settings-preview']('current',v,'','danmaku.'..key);timers[#timers].fn()
+end
+preview('speed','2');eq(properties[request].scrolling,5)
+preview('scale','1.25');eq(properties[request].scale,1.25)
+preview('color','false');eq(properties[request].color,false)
+preview('area','1');eq(properties[request].area,.75)
+preview('protect','false');eq(properties[request].area,1)
+handlers['settings-cancel']('retired','danmaku.scale');eq(properties[request].scale,1.25)
+handlers['settings-cancel']('current','danmaku.scale');timers[#timers].fn()
+eq(properties[request].scale,1);eq(#calls,1);eq(#commands,0)
+preview('renderer','ass');eq(#calls,2);local late=callback
+preview('renderer','independent');late(true,{status=0,stdout='KitDanmaku/1 12 0 0 0 0 10'})
+eq(properties[root..'status'].mode,'independent');eq(#commands,0)
+""")
+
+    def test_filtering_the_last_rows_never_sets_a_false_hotkey_preference(self):
+        self.run_case("""
+properties[surface]='idle'
+Danmaku_process('123');callback(true,{status=0,stdout='KitDanmaku/1 0 0 0 7 0 0'})
+eq(properties[root..'status'].shown,true)
+handlers['settings-preview']('owner','false','','danmaku.color');timers[#timers].fn()
+eq(properties[root..'status'].shown,false);eq(properties[request],false)
+Danmaku_toggle();eq(intent,nil);eq(messages[#messages],'无可用弹幕')
+handlers['settings-cancel']('owner','danmaku.color');timers[#timers].fn()
+eq(properties[root..'status'].shown,true)
+handlers['settings-preview']('owner','false','','danmaku.still');timers[#timers].fn()
+eq(properties[root..'status'].shown,false);eq(#calls,1)
+""")
+
+    def test_positioned_comments_can_be_skipped_without_losing_ordinary_rows(self):
+        self.run_case("""
+properties[surface]='idle';properties['secondary-sid']='3';file_meta={is_file=true}
+Danmaku_process('123');callback(true,{status=0,stdout='KitDanmaku/1 12 0 0 0 5 5'})
+eq(properties[root..'status'].mode,'independent');eq(properties[root..'status'].shown,true)
+eq(properties['secondary-sid'],'3');eq(#commands,0)
+handlers['settings-preview']('session','false','','danmaku.advanced');timers[#timers].fn()
+eq(#calls,2);callback(true,{status=0,stdout='KitDanmaku/1 12 0 0 0 5 0'})
+eq(properties[root..'status'].shown,true);eq(#commands,0)
+""")
+
+    def test_browser_cid_is_scoped_to_one_input_and_bad_ids_are_ignored(self):
+        self.run_case("""
+opt_cid='123';events['file-loaded']();eq(#calls,1)
+hooks.on_unload();media_path='local-video.mkv';events['file-loaded']();eq(#calls,1)
+media_path='https://other.example/video';events['file-loaded']();eq(#calls,1)
+Danmaku_process('../456');Danmaku_process('456?x');Danmaku_process('000');eq(#calls,1)
+opt_cid='456';events['file-loaded']();eq(#calls,2)
+callback(true,{status=0,stdout='KitDanmaku/1 0 0 0 0 0 0'})
+eq(messages[#messages],'无可用弹幕');eq(active,nil)
 """)
 
     def test_complete_lua_syntax(self):
         self.lua.check_syntax(DANMAKU)
+        self.lua.check_syntax(DANMAKU.parent / 'ass-track.lua')
 
 
 class ThumbnailFeedback(unittest.TestCase):

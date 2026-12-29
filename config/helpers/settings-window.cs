@@ -39,8 +39,8 @@ public sealed class SettingsDraft
     public readonly Dictionary<string, Field> Fields = new Dictionary<string, Field>();
     public readonly Dictionary<string, string> Revisions = new Dictionary<string, string>();
     readonly Dictionary<string, string> observedRevisions = new Dictionary<string, string>();
-    public static readonly string[] Pages = { "subtitles", "audio", "window", "controlbar", "picture", "decoding", "shortcuts", "paths", "advanced" };
-    public static readonly string[] PageNames = { "字幕", "声音", "窗口", "控制栏", "画面", "解码", "快捷键", "组件", "高级" };
+    public static readonly string[] Pages = { "subtitles", "danmaku", "audio", "window", "controlbar", "picture", "decoding", "shortcuts", "paths", "advanced" };
+    public static readonly string[] PageNames = { "字幕", "弹幕", "声音", "窗口", "控制栏", "画面", "解码", "快捷键", "组件", "高级" };
     public static string PageName(string page) { int i = Array.IndexOf(Pages, page); return i < 0 ? page : PageNames[i]; }
     public static string Text(object value) { return value == null ? "" : value is bool ? ((bool)value ? "true" : "false") : Convert.ToString(value, CultureInfo.InvariantCulture); }
     public static string Str(Dictionary<string, object> data, string key) { object v; return data.TryGetValue(key, out v) ? Text(v) : ""; }
@@ -313,14 +313,18 @@ public sealed partial class SettingsEditor : Window
         bodyPanel = new Grid(); rootPanel.Children.Add(bodyPanel);
         bodyPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(196) }); bodyPanel.ColumnDefinitions.Add(new ColumnDefinition());
         var sidebar = new Border { Background = Brush("#111111"), Padding = new Thickness(12, 18, 12, 20), BorderBrush = Brush("#282828"), BorderThickness = new Thickness(0,0,1,0) }; bodyPanel.Children.Add(sidebar);
-        var nav = new StackPanel(); sidebar.Child = nav;
+        var nav = new Grid(); sidebar.Child = nav;
+        nav.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var searchRow = new Grid { Margin = new Thickness(0, 0, 0, 18) };
         search = new TextBox { Height = 36, FontSize = 12, Padding = new Thickness(32, 6, 8, 6), Tag = "搜索全部设置", Style = (Style)FindResource("SearchBox") };
         System.Windows.Automation.AutomationProperties.SetName(search, "搜索全部设置"); searchRow.Children.Add(search);
-        var magnifier = new System.Windows.Shapes.Path { Data = Geometry.Parse("M 7 1 A 6 6 0 1 0 7 13 A 6 6 0 1 0 7 1 M 11 11 L 16 16"), Stroke = Brush("#ABABAB"), StrokeThickness = 1.6, Width = 16, Height = 16, Stretch = Stretch.Uniform, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10,0,0,0) }; searchRow.Children.Add(magnifier); nav.Children.Add(searchRow);
+        var magnifier = new System.Windows.Shapes.Path { Data = Geometry.Parse("M 7 1 A 6 6 0 1 0 7 13 A 6 6 0 1 0 7 1 M 11 11 L 16 16"), Stroke = Brush("#ABABAB"), StrokeThickness = 1.6, Width = 16, Height = 16, Stretch = Stretch.Uniform, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10,0,0,0) }; searchRow.Children.Add(magnifier);
+        nav.Children.Add(searchRow);
         foreach (string id in SettingsDraft.Pages) {
             string selected = id; var b = Button(SettingsDraft.PageName(id), delegate { search.Clear(); SelectPage(selected); });
-            b.HorizontalContentAlignment = HorizontalAlignment.Left; b.Height = 38; b.Padding = new Thickness(12, 0, 6, 0);
+            Grid.SetRow(b, nav.RowDefinitions.Count);
+            nav.RowDefinitions.Add(new RowDefinition { MaxHeight = 42 });
+            b.HorizontalContentAlignment = HorizontalAlignment.Left; b.MaxHeight = 38; b.Padding = new Thickness(12, 0, 6, 0);
             b.Margin = new Thickness(0, 0, 0, 4); b.BorderThickness = new Thickness(2, 0, 0, 0); b.Background = Brushes.Transparent;
             nav.Children.Add(b); categories[id] = b;
         }
@@ -365,15 +369,27 @@ public sealed partial class SettingsEditor : Window
         ArrangePreview();
         if (page == "subtitles" && model.Fields.Values.Where(f => f.Page == page).All(f => f.Section.Length == 0)) content.Children.Add(SubtitleExample());
         string section = null;
+        danmakuSample = null;
+        UniformGrid danmakuTypes = null;
         foreach (var f in model.Fields.Values.Where(x => x.Page == page).GroupBy(x => x.Section).SelectMany(group => group))
         {
             var field = f;
             if (f.Section.Length > 0 && f.Section != section) {
-                content.Children.Add(new TextBlock { Text = f.Section, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Brush("#ABABAB"), Margin = new Thickness(0, section == null ? 4 : 24, 0, 8) }); section = f.Section;
+                content.Children.Add(new TextBlock { Text = f.Section, FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = Brush("#ABABAB"), Margin = new Thickness(0, section == null ? 4 : page == "danmaku" ? 16 : 24, 0, 8) }); section = f.Section;
                 if (page == "subtitles" && (f.Section == "外观" || f.Section == "字幕外观")) content.Children.Add(SubtitleExample());
+                if (f.Id == "danmaku.area") content.Children.Add(DanmakuExample());
+                if (f.Id == "danmaku.scroll") {
+                    danmakuTypes = new UniformGrid { Columns = 2 };
+                    content.Children.Add(DanmakuRow(danmakuTypes));
+                }
             }
-            var row = new Grid { MinHeight = 48, Margin = new Thickness(0, 0, 0, 4) };
+            var row = new Grid { MinHeight = page == "danmaku" ? 40 : 48, Margin = new Thickness(0, 0, 0, page == "danmaku" ? 0 : 4) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(page == "paths" ? 154 : page == "window" ? 160 : page == "subtitles" ? 144 : 136) }); row.ColumnDefinitions.Add(new ColumnDefinition());
+            if (danmakuTypes != null) {
+                row.ColumnDefinitions[0].Width = new GridLength(1.4, GridUnitType.Star);
+                row.ColumnDefinitions[0].MaxWidth = 136;
+                row.ColumnDefinitions[1].MinWidth = 100;
+            }
             var title = new Label { Content = f.Label, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) }; row.Children.Add(title);
             Control input; FrameworkElement control;
             if (f.Id == "slang" || f.Id == "alang") { control = LanguageControl(field, out input); }
@@ -413,7 +429,9 @@ public sealed partial class SettingsEditor : Window
             }
             if (f.Id == "slang" || f.Id == "alang") { title.VerticalAlignment = VerticalAlignment.Top; title.Margin = new Thickness(0,8,12,0); }
             if (page != "paths") row.ColumnDefinitions[1].MaxWidth = 430;
-            control.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(control, 1); row.Children.Add(control); content.Children.Add(row); settingRows[field.Id] = row;
+            control.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(control, 1); row.Children.Add(control);
+            if (danmakuTypes != null) danmakuTypes.Children.Add(row); else content.Children.Add(row);
+            settingRows[field.Id] = row;
             title.Target = input; UpdateFieldDetails(input, field);
             var menu = new ContextMenu(); var inherit = new MenuItem { Header = "使用默认设置" }; inherit.Click += delegate { Inherit(field); }; menu.Items.Add(inherit); if (f.Id != "sub-visibility") input.ContextMenu = menu;
             System.Windows.Automation.AutomationProperties.SetName(input, f.Label); System.Windows.Automation.AutomationProperties.SetAutomationId(input, "Setting_" + f.Id); editors.Add(f.Id, input);
@@ -437,6 +455,7 @@ public sealed partial class SettingsEditor : Window
     {
         if (f.Id == StartupAudioMode) return;
         string guidance = f.Id == "mpv_path" ? "用于生成鼠标悬停进度条时的视频小预览图。通常自动使用当前播放器；需要手动指定时，选择 mpv.exe 或 mpvnet.exe。\n" : "";
+        if (f.Page == "danmaku") guidance = DanmakuGuidance(f.Id);
         input.ToolTip = guidance + TimingLabel(f.Timing) + "\n默认来源：" + f.Source + "\n已保存：" + DetailValue(f, f.Saved) + "\n当前有效：" + DetailValue(f, f.Effective) + "\n默认：" + DetailValue(f, f.Default) + (f.Id == "sub-visibility" ? "" : "\n右键可恢复此项默认");
     }
     static string DetailValue(SettingsDraft.Field f, object value)
@@ -596,6 +615,7 @@ public sealed partial class SettingsEditor : Window
     }
     void Refresh()
     {
+        UpdateDanmakuExample();
         bool searching = search.Text.Trim().Length > 0;
         foreach (var item in categories)
         {
@@ -964,6 +984,8 @@ public sealed partial class SettingsEditor : Window
             prepared = prepared, show_requested = showRequested, ready_to_show = ReadyToShow, page = page, pages = SettingsDraft.Pages,
             navigation_labels = VisualChildren<Button>(bodyPanel).Where(categories.ContainsValue)
                 .Select(button => ((StackPanel)button.Content).Children.OfType<TextBlock>().Last().Text).ToArray(),
+            navigation_fits = categories.Values.All(b => b.ActualHeight >= 30 &&
+                b.TransformToAncestor(bodyPanel).TransformBounds(new Rect(b.RenderSize)).Bottom <= bodyPanel.ActualHeight + 1),
             navigation_pending = navigationPending, navigation_serial = navigationSerial,
             navigation_reused = categories.Where(item => ReferenceEquals(initialNavigation[item.Key], item.Value.Content)).Select(item => item.Key).ToArray(),
             show_in_taskbar = ShowInTaskbar, window_style = WindowStyle.ToString(), caption_height = System.Windows.Shell.WindowChrome.GetWindowChrome(this).CaptionHeight,
@@ -989,7 +1011,8 @@ public sealed partial class SettingsEditor : Window
             }),
             drafts = model.Fields.ToDictionary(x => x.Key, x => new { text = x.Value.Text, overridden = x.Value.Override }),
             revisions = model.Revisions, can_save = save.IsEnabled, saving = saving, notice = notice.Text,
-            preview_visible = subtitleExample != null || previewPane.Visibility == Visibility.Visible, display_requested = displayRequested,
+            preview_visible = subtitleExample != null || danmakuSample != null || previewPane.Visibility == Visibility.Visible, display_requested = displayRequested,
+            danmaku_size = danmakuSample == null ? 0 : danmakuSample.FontSize, danmaku_opacity = danmakuSample == null ? 0 : danmakuSample.Opacity,
             full_preview = fullPreview, scale_labels = scaleValues.ToDictionary(x => x.Key, x => x.Value.Text),
             editor_types = editors.ToDictionary(x => x.Key, x => x.Value.GetType().Name),
             field_details = editors.ToDictionary(x => x.Key, x => {

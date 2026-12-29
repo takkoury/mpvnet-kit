@@ -7,6 +7,19 @@ M.fields = {
     {id='sub-font',page='subtitles',label='字幕字体',kind='string',default='sans-serif',timing='preview',section='外观',script='subtitle_controls'},
     {id='sub-pos',page='subtitles',label='字幕位置',kind='number',display='position',default=100,min=0,max=100,slider_min=0,slider_max=100,step=1,timing='preview',section='外观',script='subtitle_controls'},
     {id='sub-scale',page='subtitles',label='字幕缩放',kind='number',display='percent',search_terms='字幕大小 字号 比例 字体大小',default=1,min=0.05,max=100,slider_min=0.5,slider_max=2,step=0.05,timing='preview',section='外观',script='subtitle_controls'},
+    {id='danmaku.autoplay',page='danmaku',label='自动显示弹幕',kind='boolean',default=true,timing='startup',section='播放',script='bilibiliAssert',search_terms='B站 哔哩哔哩 开关 自动开启'},
+    {id='danmaku.renderer',page='danmaku',label='显示方式',kind='choice',default='independent',timing='preview',section='播放',script='bilibiliAssert',search_terms='独立滚动 固定字号 兼容 ASS 次字幕 帧率',
+        choices={{value='independent',label='独立弹幕',tooltip='字号随系统缩放调整，滚动不受视频帧率限制。无法启用时尝试兼容模式。'},
+                 {value='ass',label='兼容模式（ASS）',tooltip='沿用次字幕显示，字号和滚动跟随视频。需要空闲的次字幕轨。'}}},
+    {id='danmaku.area',page='danmaku',label='显示区域',kind='number',display='percent',default=0.25,min=0,max=1,slider_min=0.1,slider_max=1,step=0.05,timing='preview',section='观看效果',script='bilibiliAssert',search_terms='占屏 范围 顶部 密度'},
+    {id='danmaku.opacity',page='danmaku',label='不透明度',kind='number',display='percent',default=0.95,min=0,max=1,slider_min=0.1,slider_max=1,step=0.05,timing='preview',section='观看效果',script='bilibiliAssert',search_terms='透明度'},
+    {id='danmaku.scale',page='danmaku',label='弹幕字号',kind='number',display='percent',default=1,min=0.5,max=2,slider_min=0.5,slider_max=2,step=0.05,timing='preview',section='观看效果',script='bilibiliAssert',search_terms='字体大小 缩放'},
+    {id='danmaku.speed',page='danmaku',label='滚动速度',kind='number',display='percent',default=1,min=0.5,max=2,slider_min=0.5,slider_max=2,step=0.1,timing='preview',section='观看效果',script='bilibiliAssert',search_terms='弹幕速度 快慢 倍速'},
+    {id='danmaku.protect',page='danmaku',label='防挡字幕',kind='boolean',default=true,timing='preview',section='观看效果',script='bilibiliAssert',search_terms='避让 底部 留白'},
+    {id='danmaku.scroll',page='danmaku',label='滚动弹幕',kind='boolean',default=true,timing='preview',section='显示类型',script='bilibiliAssert',search_terms='过滤 屏蔽 逆向'},
+    {id='danmaku.still',page='danmaku',label='固定弹幕',kind='boolean',default=true,timing='preview',section='显示类型',script='bilibiliAssert',search_terms='过滤 屏蔽 顶部 底部'},
+    {id='danmaku.color',page='danmaku',label='彩色弹幕',kind='boolean',default=true,timing='preview',section='显示类型',script='bilibiliAssert',search_terms='过滤 屏蔽 颜色'},
+    {id='danmaku.advanced',page='danmaku',label='高级弹幕',kind='boolean',default=true,timing='preview',section='显示类型',script='bilibiliAssert',search_terms='过滤 屏蔽 定位 特效'},
     {id='alang',page='audio',label='音轨语言顺序',kind='string',default='',timing='next-media',section='音轨',script='settings_options',search_terms='语言 优先 顺序 音频 alang'},
     {id='volume',page='audio',label='启动音量',kind='number',display='number',default=100,min=0,max=1000,slider_min=0,slider_max=100,step=1,timing='startup',first_media=true,section='启动',script='settings_options'},
     {id='mute',page='audio',label='启动静音',kind='boolean',default=false,timing='startup',first_media=true,section='启动',script='settings_options'},
@@ -40,7 +53,7 @@ M.fields = {
     {id='hwdec',page='decoding',label='视频解码方式',kind='choice',default='auto-safe',choices={{value='auto-safe',label='自动使用硬件加速'},{value='no',label='仅使用软件解码'}},timing='next-media',script='settings_options',search_terms='硬件解码 硬解 软件 解码 hwdec'},
 }
 M.path_fields = {'capture_root','ffmpeg_path','python_path','mpv_path'}
-M.pages = {{id='subtitles',label='字幕'},{id='audio',label='声音'},{id='window',label='窗口'},
+M.pages = {{id='subtitles',label='字幕'},{id='danmaku',label='弹幕'},{id='audio',label='声音'},{id='window',label='窗口'},
     {id='controlbar',label='控制栏'},{id='picture',label='画面'},{id='decoding',label='解码'},
     {id='shortcuts',label='快捷键',action_only=true},{id='paths',label='组件'},{id='advanced',label='高级',action_only=true}}
 M.actions = {{id='shortcuts.open',page='shortcuts',label='编辑用户快捷键',search_terms='录键 冲突 恢复 键位'},

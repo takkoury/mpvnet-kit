@@ -166,9 +166,53 @@ public sealed partial class SettingsEditor
         subtitleSample.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 3, ShadowDepth = 1, Opacity = 1 }; subtitleExample.Children.Add(subtitleSample);
         subtitleExample.SizeChanged += delegate { UpdateSubtitleExample(); }; UpdateSubtitleExample(); return subtitleExample;
     }
+    TextBlock danmakuSample;
+    static Grid DanmakuRow(FrameworkElement element)
+    {
+        // Match the label + slider width while still shrinking in narrow windows.
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth = 566 });
+        grid.Children.Add(element);
+        return grid;
+    }
+    FrameworkElement DanmakuExample()
+    {
+        danmakuSample = new TextBlock {
+            Text = "刚好赶上日落", FontFamily = new FontFamily("Microsoft YaHei"), FontWeight = FontWeights.Medium,
+            Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 3, ShadowDepth = 1 }
+        };
+        return DanmakuRow(new Border { Child = danmakuSample, Height = 78,
+            Background = Brush("#24282B"), ClipToBounds = true, Margin = new Thickness(0, 0, 0, 8),
+            ToolTip = "示例展示独立弹幕的字号和不透明度。播放时可在视频上预览实际效果。" });
+    }
+    void UpdateDanmakuExample()
+    {
+        if (danmakuSample == null) return;
+        SettingsDraft.Field field;
+        double value;
+        if (model.Fields.TryGetValue("danmaku.scale", out field) && Double.TryParse(field.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && value > 0)
+            danmakuSample.FontSize = 26 * Math.Max(.5, Math.Min(2, value));
+        if (model.Fields.TryGetValue("danmaku.opacity", out field) && Double.TryParse(field.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && value >= 0)
+            danmakuSample.Opacity = Math.Min(1, value);
+    }
+    static string DanmakuGuidance(string id)
+    {
+        switch (id) {
+            case "danmaku.autoplay": return "播放时可临时切换弹幕。新开播放器后再按此设置显示。\n";
+            case "danmaku.renderer": return "独立弹幕保持固定字号，无法启用时尝试用次字幕显示。\n";
+            case "danmaku.area": return "从画面顶部向下计算。空间不足时减少同时显示的弹幕。\n";
+            case "danmaku.speed": return "100% 时约 10 秒滚过画面。数值越大越快，随播放倍速变化。\n";
+            case "danmaku.protect": return "为字幕留出画面底部 25%，不影响按指定位置显示的高级弹幕。\n";
+            case "danmaku.still": return "显示顶部和底部的固定弹幕。\n";
+            case "danmaku.advanced": return "用空闲的次字幕轨显示带指定位置的弹幕。\n";
+            case "danmaku.color": return "关闭后只显示白色弹幕。\n";
+            default: return "";
+        }
+    }
     object NavigationContent(string id, bool dirty)
     {
-        string[] glyphs = { "\uE8D2", "\uE767", "\uE737", "\uE713", "\uE714", "\uE7F4", "\uE765", "\uE8B7", "\uE713" };
+        string[] glyphs = { "\uE8D2", "\uE8BD", "\uE767", "\uE737", "\uE713", "\uE714", "\uE7F4", "\uE765", "\uE8B7", "\uE713" };
         var panel = new StackPanel { Orientation = Orientation.Horizontal };
         panel.Children.Add(new TextBlock { Text = glyphs[Array.IndexOf(SettingsDraft.Pages,id)], FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 14, Width = 24, VerticalAlignment = VerticalAlignment.Center });
         panel.Children.Add(new TextBlock { Text = SettingsDraft.PageName(id) + (dirty ? " •" : ""), VerticalAlignment = VerticalAlignment.Center }); return panel;

@@ -1,6 +1,7 @@
 -- https://github.com/itKelis/MPV-Play-BiliBili-Comments
 -- Local compatibility changes 2026-10-07: subtitle ownership and playback-bound callbacks.
 -- Local feedback changes 2026-11-06: Chinese messages and generation-owned loading status.
+-- Local playback changes 2026-12-29: independent composition, settings and ASS fallback.
 -- Upstream GPLv3 license is retained in LICENSE.
 
 local mp = require 'mp'
@@ -26,7 +27,7 @@ local o = {
 	percent = "0.75",
 	--弹幕屏蔽的关键词文件路径，支持绝对和相对路径
 	filter_file = "",
-	--是否对低帧率视频自动添加fps滤镜，以保证滚动弹幕流畅
+	--兼容旧配置键，弹幕不再修改视频滤镜
 	fps_vf = false,
 	--是否在osd显示日志
 	log_osd = false,
@@ -47,285 +48,381 @@ local function python_path()
     return o.python_path
 end
 
-local danmu_file = nil
-local danmu_open = false
-local danmu_sid = nil
-local reloadable_track = "user-data/mpvnet/danmaku/reloadable-track"
-local secondary_state = nil
-local generation = 0
-local pending_request = nil
-local shutting_down = false
+local directory = mp.get_script_directory()
+local ass = dofile(utils.join_path(directory, 'ass-track.lua'))
+local settings = dofile(mp.command_native({'expand-path', '~~/script-modules/user-settings.lua'}))
+local root = 'user-data/mpvnet/danmaku/'
+local surface = root .. 'surface'
+local request = root .. 'request'
+local active, intent, pending, preview_timer, startup_timer
+local serial, shutting_down = 0, false
+local output_prefix = 'bilibili-' .. (mp.get_property('pid') or '0') .. '-' .. os.time()
+    .. '-' .. tostring(mp.get_time()):gsub('%D', '') .. '-'
+
+local function number(value, default, min, max)
+    local v = tonumber(value)
+    if v and v >= min and v <= max then return v end
+    return default
+end
+
+-- An existing custom ASS appearance keeps its renderer until a user chooses
+-- the independent layer. Inherited values never overwrite the options file.
+local legacy_style = o.fontname ~= 'sans-serif' or tonumber(o.fontsize) ~= 50 or o.fps_vf
+local preferences = {
+    autoplay = o.autoplay, renderer = legacy_style and 'ass' or 'independent',
+    area = 1 - number(o.percent, .75, 0, 1), opacity = number(o.opacity, .95, 0, 1),
+    scale = number(o.fontsize, 50, 1, 500) / 50,
+    speed = 10 / number(o.duration_marquee, 10, .1, 120),
+    protect = tonumber(o.percent) == nil or tonumber(o.percent) >= .25,
+    scroll = true, still = true, color = true, advanced = true,
+}
+
 local function feedback(text, kind)
     if not shutting_down then feedback_client.show(text, kind) end
 end
-local function loading(active)
-    mp.set_property_native('user-data/mpvnet/feedback/danmaku', active and '正在加载弹幕…' or '')
-    -- A ready coordinator owns this state until completion/cancellation. A timed
-    -- native copy could outlive a quick media switch and report a retired task.
-    if active and not feedback_client.is_ready() then
-        feedback('正在加载弹幕…', 'action')
+
+local function loading(on)
+    mp.set_property_native('user-data/mpvnet/feedback/danmaku', on and '正在加载弹幕…' or '')
+    if on and not feedback_client.is_ready() then feedback('正在加载弹幕…', 'action') end
+end
+
+local function status(session)
+    mp.set_property_native(root .. 'status', session and {
+        mode = session.mode or 'loading', shown = session.shown == true,
+        ordinary = session.ordinary or 0, positioned = session.positioned or 0,
+        fallback = session.fallback == true or (session.mode == 'ass' and preferences.renderer == 'independent'),
+    } or false)
+end
+
+local function fresh_id()
+    serial = serial + 1
+    return serial
+end
+
+local function stop_waiting()
+    if startup_timer then startup_timer:kill(); startup_timer = nil end
+end
+
+local function release_layer(session)
+    stop_waiting()
+    if session.layer then
+        session.layer = nil
+        mp.set_property_native(request, false)
     end
 end
 
-local output_prefix = "bilibili-" .. (mp.get_property("pid") or "mpv") .. "-"
-	.. os.time() .. "-" .. tostring(mp.get_time()):gsub("%W", "")
-
-local function secondary_id()
-	local value = tostring(mp.get_property("secondary-sid", "no"))
-	if value == "no" or value == "false" then return nil end
-	if value == "auto" then return mp.get_property_number("current-tracks/sub2/id") end
-	local id = tonumber(value)
-	if id then return id > 0 and id or nil end
-	return -1 -- Unknown selection: preserve it rather than take the slot.
+local function cancel_worker()
+    local old = pending
+    pending = nil
+    if old then
+        old.timer:kill()
+        mp.abort_async_command(old.token)
+    end
 end
 
-local function cancel_request()
-	local token = pending_request
-	pending_request = nil
-	if token then mp.abort_async_command(token) end
-end
-
-local function get_cid()
-	for _, track in ipairs(mp.get_property_native("track-list") or {}) do
-		local file = track["external-filename"]
-		if track.type == "sub" and track.lang == "danmaku" and type(file) == "string" then
-			local cid = file:match("/(%d+)%.xml$")
-			if cid then return cid, track.id end
-		end
-	end
-end
-
-local function get_sub_ids()
-	local ids = {}
-	for _, track in ipairs(mp.get_property_native("track-list") or {}) do
-		if track["type"] == "sub" then ids[track["id"]] = true end
-	end
-	return ids
-end
-
-local function file_exists(path)
-	if path then
-		local meta = utils.file_info(path)
-		return meta and meta.is_file
-	end
-	return false
-end
-
--- Optional log OSD uses safe Chinese summaries, never filenames or raw diagnostics.
-local function log(text, user_text)
-    mp.msg.info(text)
-    if o.log_osd and user_text then feedback(user_text, 'action') end
-end
-
--- load function
-local function load_danmu(file, reloadable)
-	local metadata = utils.file_info(file)
-	if not metadata or not metadata.is_file then feedback("弹幕加载失败", 'error') return end
-	local secondary_sid = mp.get_property("secondary-sid", "no")
-	if secondary_id() then feedback("次字幕已占用，无法加载弹幕", 'error') return end
-	local primary_sid = mp.get_property("sid", "no")
-	local previous_ids = get_sub_ids()
-	mp.commandv("sub-add", file, "auto", "Bilibili Danmaku")
-	if mp.get_property("sid") ~= primary_sid then
-		mp.set_property("sid", primary_sid)
-	end
-	local added_sid = nil
-	for _, track in ipairs(mp.get_property_native("track-list") or {}) do
-		if track["type"] == "sub" and not previous_ids[track["id"]]
-			and track["title"] == "Bilibili Danmaku" then added_sid = track["id"] break end
-	end
-	if not added_sid then feedback("弹幕加载失败", 'error') return end
-	local previous_state = {
-		sid = secondary_sid,
-		visibility = mp.get_property_native("secondary-sub-visibility"),
-		ass_override = mp.get_property_native("secondary-sub-ass-override"),
-	}
-	mp.set_property_native("secondary-sid", added_sid)
-	if secondary_id() ~= added_sid then
-		mp.commandv("sub-remove", added_sid)
-		feedback("弹幕加载失败", 'error')
-		return
-	end
-	danmu_file, danmu_sid, secondary_state = file, added_sid, previous_state
-	if reloadable then mp.set_property_native(reloadable_track, added_sid) end
-	mp.set_property_native("secondary-sub-visibility", false)
-	mp.set_property_native("secondary-sub-ass-override", false)
-	local approximatedDanmukuCount = math.floor((metadata.size - 850) / 120)
-	log(file .. ' [' .. metadata.size .. '][' .. approximatedDanmukuCount .. ']')
-	if o.autoplay and approximatedDanmukuCount >= o.mincount then
-		Danmaku_show(true)
-	end
-	feedback('弹幕已加载', 'success')
-	return true
-end
-
--- check if danmaku exists, load if true
-local function Danmaku_check()
-	local cid = mp.get_opt('cid')
-
-	if cid == nil then
-		local path = mp.get_property("path")
-		if path and not path:find('^%a[%w.+-]-://') and not (path:find('bilibili.com') or path:find('bilivideo.com')) then
-			return
-		end
-
-		local danmaku_id = nil
-		cid, danmaku_id = get_cid()
-
-		if danmaku_id ~= nil and cid ~= nil then
-			mp.commandv('sub-remove', danmaku_id)
-		end
-	end
-
-	Danmaku_process(cid, true)
-end
-
--- Convert comments using the bundled Python script.
-function Danmaku_process(cid, reloadable)
-	if cid == nil then return end
-	if not o.use_python then feedback("弹幕加载失败", 'error') return end
-	local secondary_sid = secondary_id()
-	if secondary_sid and secondary_sid ~= danmu_sid then
-		feedback("次字幕已占用，无法加载弹幕", 'error') return
-	end
-	Danmaku_terminate()
-	generation = generation + 1
-	local request_generation = generation
-	local media_path = mp.get_property("path")
-	loading(true)
-
-	-- get danmaku directory
-	local danmaku_dir = os.getenv("TEMP") or "/tmp/"
-	local output_path = utils.join_path(danmaku_dir, output_prefix .. "-" .. generation .. ".ass")
-	-- get script directory
-	local directory = mp.get_script_directory()
-	local py_path = utils.join_path(directory, 'Danmu2Ass.py')
-
-	local dw = 1920
-	local dh = 1080
-	local aspect = mp.get_property_number('width', 16) / mp.get_property_number('height', 9)
-	if aspect > dw / dh then
-		dh = math.floor(dw / aspect)
-	elseif aspect < dw / dh then
-		dw = math.floor(dh * aspect)
-	end
-	local arg = {
-		python_path(), py_path,
-		'-d', danmaku_dir,
-		'-o', output_path,
-		'-s', '' .. dw .. 'x' .. dh,
-		'-fn', o.fontname,
-		'-fs', o.fontsize,
-		'-a', o.opacity,
-		'-dm', o.duration_marquee,
-		'-ds', o.duration_still,
-		'-flf', mp.command_native({ "expand-path", o.filter_file }),
-		'-p', tostring(math.floor(o.percent * dh)),
-		'-r', cid,
-	}
-
-	-- run python to get comments
-	pending_request = mp.command_native_async({
-		name = 'subprocess',
-		playback_only = true,
-		capture_stdout = true,
-		args = arg,
-	}, function(res, val, err)
-		if request_generation == generation then pending_request = nil; loading(false) end
-		if request_generation ~= generation or mp.get_property("path") ~= media_path then
-			os.remove(output_path) return -- This callback owns only its unique output file.
-		end
-		if res and val and val.status == 0 then
-			if not load_danmu(output_path, reloadable) then os.remove(output_path) end
-		else
-			os.remove(output_path)
-			-- Only mpv's explicit spawn failure identifies an unavailable Python
-			-- process. HTTP/conversion exits and command errors are not that case.
-			local start_failed = val and val.error_string == "init"
-			local message = start_failed
-				and "弹幕加载失败\n请检查 Python 路径"
-				or "弹幕加载失败"
-			log(start_failed and "DANMAKU LOAD FAILED: python-start" or "DANMAKU LOAD FAILED: worker")
-			feedback(message, 'error')
-		end
-	end)
-end
-
--- toggle danmaku visibility
-function Danmaku_toggle()
-	if not danmu_file or not danmu_sid or secondary_id() ~= danmu_sid then feedback("无可用弹幕", 'error') return end
-
-	if danmu_open then
-		Danmaku_unshow(true)
-	elseif secondary_id() == danmu_sid then
-		Danmaku_show(true)
-	end
-	feedback(danmu_open and "弹幕已开启" or "弹幕已关闭", 'action')
-end
-
--- remove danmaku
 function Danmaku_terminate()
-	generation = generation + 1
-	loading(false)
-	cancel_request()
-	if not danmu_file then return end
-	mp.set_property_native(reloadable_track, false)
-	log('FILE ENDED', '弹幕已清除')
-	if file_exists(danmu_file) then
-		os.remove(danmu_file)
-	end
-	if secondary_state and secondary_id() == danmu_sid then
-		mp.set_property("secondary-sid", secondary_state.sid)
-		mp.set_property_native("secondary-sub-visibility", secondary_state.visibility)
-		mp.set_property_native("secondary-sub-ass-override", secondary_state.ass_override)
-	end
-	for _, track in ipairs(mp.get_property_native("track-list") or {}) do
-		if track["id"] == danmu_sid and track["title"] == "Bilibili Danmaku" then
-			mp.commandv("sub-remove", danmu_sid) break
-		end
-	end
-	danmu_file = nil
-	danmu_open = false
-	danmu_sid = nil
-	secondary_state = nil
-	mp.commandv('vf', 'remove', '@Danmaku-FPS')
+    if preview_timer then preview_timer:kill(); preview_timer = nil end
+    cancel_worker()
+    loading(false)
+    local session = active
+    active = nil
+    if not session then return end
+    release_layer(session)
+    ass.detach()
+    if session.ass then os.remove(session.ass) end
+    os.remove(session.events)
+    status(nil)
+    if o.log_osd then feedback('弹幕已清除', 'action') end
 end
 
--- hide danmaku
-function Danmaku_unshow(quiet)
-	if not danmu_sid or secondary_id() ~= danmu_sid then return end
-	log('DANMAKU OFF', not quiet and '弹幕已关闭' or nil)
-	danmu_open = false
-	mp.set_property_native("secondary-sub-visibility", false)
-	mp.commandv('vf', 'remove', '@Danmaku-FPS')
+local function mode_for(session)
+    local state = mp.get_property_native(surface)
+    if preferences.renderer == 'independent' and not session.fallback and
+        type(state) == 'string' and (state == 'idle' or state:match('^active:') or state:match('^failed:')) then
+        return 'independent'
+    end
+    return 'ass'
 end
 
--- show danmaku
-function Danmaku_show(quiet)
-	if not danmu_sid or secondary_id() ~= danmu_sid then return end
-	log('DANMAKU ON', not quiet and '弹幕已开启' or nil)
-	danmu_open = true
-	mp.set_property_native("secondary-sub-visibility", true)
-	Add_fps_vf()
+local function options_for(session)
+    local p = preferences
+    local mode = mode_for(session)
+    local area = p.protect and math.min(p.area, .75) or p.area
+    local show = (p.scroll and 's' or '') .. (p.still and 'f' or '')
+        .. (p.color and 'c' or '') .. (p.advanced and 'a' or '')
+    local scrolling = 10 / p.speed
+    local fixed = number(o.duration_still, 5, .1, 120)
+    local scale = p.scale
+    local key = mode
+    if mode == 'ass' then
+        key = table.concat({mode, show, scale, area, p.opacity, scrolling}, ':')
+    elseif session.positioned ~= 0 then
+        -- Only positioned rows use ASS while the independent layer is active.
+        key = mode .. (p.advanced and (p.color and ':color' or ':white') or ':off')
+    end
+    return {mode=mode, key=key, show=show, area=area, scale=scale, opacity=p.opacity,
+        scrolling=scrolling, fixed=fixed, scroll=p.scroll, still=p.still, color=p.color}
 end
 
-function Add_fps_vf()
-	if not danmu_open or not o.fps_vf then return end
-
-	local video_fps = mp.get_property_number("container-fps", 30)
-	local video_speed = mp.get_property_number("speed", 1)
-
-	if video_fps < 45 and video_speed < 1.5 then
-		mp.commandv('vf', 'append', '@Danmaku-FPS:lavfi="fps=fps=60:round=down"')
-	else
-		mp.commandv('vf', 'remove', '@Danmaku-FPS')
-	end
+local apply
+local function fallback(session)
+    if session ~= active or session.fallback then return end
+    release_layer(session)
+    session.fallback = true
+    session.shown = false
+    apply(session)
 end
 
-mp.register_event("file-loaded", Danmaku_check)
-mp.register_event("end-file", Danmaku_terminate)
-mp.register_event("shutdown", function() shutting_down = true; Danmaku_terminate() end)
-mp.observe_property("speed", nil, Add_fps_vf)
+mp.observe_property(surface, 'native', function(_, value)
+    local session = active
+    if not session or not session.layer or type(value) ~= 'string' then return end
+    if value == 'failed:' .. session.layer or value == 'unavailable' then
+        fallback(session)
+    elseif value:match('^active:(%d+):') == tostring(session.layer) then
+        stop_waiting()
+    end
+end)
 
+local function activate_layer(session, opts)
+    stop_waiting()
+    session.layer = fresh_id()
+    local id = session.layer
+    startup_timer = mp.add_timeout(3, function()
+        if active == session and session.layer == id then fallback(session) end
+    end)
+    local ok = mp.set_property_native(request, {
+        serial=id, file=session.file, area=opts.area, scale=opts.scale, opacity=opts.opacity,
+        scrolling=opts.scrolling, fixed=opts.fixed, scroll=opts.scroll, still=opts.still, color=opts.color,
+    })
+    if not ok then fallback(session) end
+    return ok
+end
+
+local function present(session, opts)
+    local count = 0
+    if opts.mode == 'independent' and opts.area > 0 and opts.opacity > 0 then
+        if opts.scroll then count = count + session.scroll + (opts.color and session.color_scroll or 0) end
+        if opts.still then count = count + session.still + (opts.color and session.color_still or 0) end
+    end
+    local enabled = session.toggle or intent == true or
+        (intent == nil and preferences.autoplay and count + session.written >= o.mincount)
+    local independent = enabled and count > 0
+    if not independent then release_layer(session) end
+    local attached, err
+    if enabled and session.ass then
+        attached, err = ass.attach(session.ass, session.reloadable)
+    else
+        ass.detach()
+    end
+    if independent and not activate_layer(session, opts) then return end
+    session.shown = independent or attached == true
+    status(session)
+    if session.toggle then
+        session.toggle = nil
+        if not session.shown then
+            feedback(err or '无可用弹幕', err and 'error' or 'notice')
+            return
+        end
+        intent = true
+        feedback('弹幕已开启', 'action')
+    elseif err then
+        feedback(independent and '保留原字幕，已跳过高级弹幕' or err, independent and 'notice' or 'error')
+        return
+    elseif session.fallback and attached and not session.notified then
+        session.notified = true
+        feedback('独立弹幕不可用，已切换到兼容模式', 'notice')
+    end
+    return true
+end
+
+local function fail(session, message)
+    if session ~= active then return end
+    session.toggle = nil
+    if not session.ready then Danmaku_terminate() end
+    feedback(message, 'error')
+end
+
+local function convert(session, opts)
+    local reuse = session.ready
+    local output = utils.join_path(session.dir, output_prefix .. fresh_id() .. '.ass')
+    local width, height = 1920, 1080
+    local aspect = mp.get_property_number('width', 16) / mp.get_property_number('height', 9)
+    if aspect > width / height then height = math.max(1, math.floor(width / aspect))
+    elseif aspect > 0 then width = math.max(1, math.floor(height * aspect)) end
+    local args = {
+        python_path(), '-B', utils.join_path(directory, 'Danmu2Ass.py'),
+        '-o', output, '-s', width .. 'x' .. height, '-fn', o.fontname,
+        '-fs', tostring(50 * opts.scale), '-a', tostring(opts.opacity),
+        '-dm', tostring(opts.scrolling), '-ds', tostring(opts.fixed),
+        '-flf', mp.command_native({'expand-path', o.filter_file}),
+        '-p', tostring(math.floor((1 - opts.area) * height)),
+        '--events', session.events, '--display', opts.mode, '--show=' .. opts.show, '-r',
+    }
+    if reuse then args[#args + 1] = '--reuse' end
+    args[#args + 1] = session.cid
+    local job = {key=opts.key}
+    pending = job
+    if not reuse then loading(true) end
+    job.timer = mp.add_timeout(18, function()
+        if pending ~= job then return end
+        cancel_worker()
+        loading(false)
+        fail(session, '弹幕加载超时')
+    end)
+    job.token = mp.command_native_async({
+        name='subprocess', playback_only=true, capture_stdout=true, capture_stderr=true,
+        capture_size=4096, args=args,
+    }, function(ok, result)
+        job.timer:kill()
+        local current = pending == job
+        if current then pending = nil; loading(false) end
+        if not current or session ~= active or session.media ~= mp.get_property('path') then
+            -- A cancelled worker may finish creating its output after end-file.
+            os.remove(output)
+            if not reuse then os.remove(session.events) end
+            return
+        end
+        local scroll, color_scroll, still, color_still, positioned, written
+        if ok and result and result.status == 0 then
+            scroll, color_scroll, still, color_still, positioned, written = (result.stdout or ''):match(
+                '^KitDanmaku/1 (%d+) (%d+) (%d+) (%d+) (%d+) (%d+)%s*$')
+        end
+        local meta = written and tonumber(written) > 0 and utils.file_info(output)
+        if not scroll or (tonumber(written) > 0 and not (meta and meta.is_file)) then
+            os.remove(output)
+            local init = result and result.error_string == 'init'
+            mp.msg.info(init and 'DANMAKU LOAD FAILED: python-start' or 'DANMAKU LOAD FAILED: worker')
+            fail(session, init and '弹幕加载失败\n请检查 Python 路径' or '弹幕加载失败')
+            return
+        end
+        session.scroll, session.color_scroll = tonumber(scroll), tonumber(color_scroll)
+        session.still, session.color_still = tonumber(still), tonumber(color_still)
+        session.ordinary = session.scroll + session.color_scroll + session.still + session.color_still
+        session.positioned, session.written = tonumber(positioned), tonumber(written)
+        if session.ordinary + session.positioned == 0 then
+            Danmaku_terminate()
+            feedback('无可用弹幕', 'notice')
+            return
+        end
+        if session.ass then ass.detach(); os.remove(session.ass) end
+        session.ass = meta and output or nil
+        session.mode, session.ready = opts.mode, true
+        session.key = opts.mode == 'independent' and session.positioned == 0 and opts.mode or opts.key
+        if apply(session) and not reuse then feedback('弹幕已加载', 'success') end
+    end)
+end
+
+apply = function(session)
+    if active ~= session then return end
+    local opts = options_for(session)
+    if pending and (not session.ready or pending.key == opts.key) then return end
+    cancel_worker()
+    if session.key ~= opts.key then
+        if opts.mode == 'ass' and not ass.available() then
+            release_layer(session)
+            session.shown = false
+            status(session)
+            fail(session, session.fallback and '独立弹幕不可用，次字幕已占用' or '次字幕已占用，无法加载弹幕')
+            return
+        end
+        convert(session, opts)
+        return
+    end
+    return present(session, opts)
+end
+
+local function schedule()
+    if not active or not active.ready then return end
+    if preview_timer then preview_timer:kill() end
+    local session = active
+    preview_timer = mp.add_timeout(mode_for(session) == 'ass' and .20 or .045, function()
+        preview_timer = nil
+        apply(session)
+    end)
+end
+
+for _, field in ipairs(settings.fields) do
+    local key = field.id:match('^danmaku%.(.+)$')
+    if key then
+        settings.owner(mp, {
+            id=field.id, default_source='弹幕配置', initialize_on_ready=key == 'autoplay',
+            read=function() return preferences[key] end,
+            write=function(value)
+                if value ~= preferences[key] then preferences[key] = value; schedule() end
+                return true
+            end,
+        })
+    end
+end
+
+local function valid_cid(value)
+    return type(value) == 'string' and #value <= 18 and value:match('^[1-9]%d*$')
+end
+
+function Danmaku_process(cid, reloadable)
+    if not valid_cid(cid) then return end
+    if not o.use_python then feedback('弹幕加载失败', 'error'); return end
+    local dir = paths.temp_directory()
+    if not dir then feedback('弹幕加载失败', 'error'); return end
+    local file = output_prefix .. fresh_id()
+    local session = {media=mp.get_property('path'), cid=cid, reloadable=reloadable, dir=dir, file=file,
+        events=utils.join_path(dir, file .. '.events')}
+    if mode_for(session) == 'ass' and not ass.available() then
+        feedback('次字幕已占用，无法加载弹幕', 'error')
+        return
+    end
+    if active then Danmaku_terminate() end
+    active = session
+    status(session)
+    apply(session)
+end
+
+function Danmaku_toggle()
+    local session = active
+    if not session or not session.ready then feedback('无可用弹幕', 'error'); return end
+    if session.shown or session.toggle then
+        session.toggle, intent = nil, false
+        present(session, options_for(session))
+        feedback('弹幕已关闭', 'action')
+        return
+    end
+    -- The user may have freed the secondary slot after a failed fallback.
+    -- Reconcile from the existing cache before reporting a successful toggle.
+    session.toggle = true
+    apply(session)
+end
+
+-- Browser hand-off can set a process-wide cid. Pin it to its original
+-- media instead of accidentally carrying it into every subsequent file.
+local initial_cid, initial_path
+local function check_source()
+    local path = mp.get_property('path')
+    local cid = mp.get_opt('cid')
+    if not path then return end
+    if cid ~= initial_cid then initial_cid, initial_path = cid, path end
+    if path:find('^%a[%w.+-]-://') then
+        for _, row in ipairs(mp.get_property_native('track-list') or {}) do
+            local file = row['external-filename']
+            if row.type == 'sub' and row.lang == 'danmaku' and type(file) == 'string' then
+                local track_cid = file:match('/(%d+)%.xml$')
+                if row.id and valid_cid(track_cid) then
+                    mp.commandv('sub-remove', row.id)
+                    Danmaku_process(track_cid, true)
+                    return
+                end
+            end
+        end
+    end
+    if path == initial_path then Danmaku_process(cid, true) end
+end
+
+mp.register_event('file-loaded', check_source)
+-- At end-file the track list may already be empty even though mpv has
+-- retained the secondary slot's visibility and ASS override options.
+mp.add_hook('on_unload', 80, function()
+    if active then Danmaku_terminate() end
+end)
+mp.register_event('end-file', Danmaku_terminate)
+mp.register_event('shutdown', function() shutting_down = true; Danmaku_terminate() end)
 mp.register_script_message('load-danmaku', function(cid) Danmaku_process(cid) end)
 mp.add_key_binding(nil, 'toggle', Danmaku_toggle)

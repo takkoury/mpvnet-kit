@@ -864,7 +864,12 @@ function typed_values_and_raw_page_patch()
 end
 function all_fields_publish_their_type_timing_and_page()
     local host=instance(71)
-    eq(#host.state().fields,#model.fields+#model.path_fields);eq(#host.state().pages,9);eq(#host.state().actions,5)
+    eq(#host.state().fields,#model.fields+#model.path_fields);eq(#host.state().pages,10);eq(#host.state().actions,5)
+    eq(host.field('danmaku.area').page,'danmaku');eq(host.field('danmaku.area').default,.25)
+    eq(host.field('danmaku.scale').timing,'preview');eq(host.field('danmaku.autoplay').timing,'startup')
+    assert(not model.proposed('danmaku','{"danmaku.speed":0}',decode,parser))
+    assert(not model.proposed('danmaku','{"danmaku.renderer":"video-filter"}',decode,parser))
+    assert(model.proposed('danmaku','{"danmaku.protect":false,"danmaku.area":0.5}',decode,parser))
     for _,field in ipairs(host.state().fields) do
         assert(field.kind=='number' or field.kind=='string' or field.kind=='boolean' or field.kind=='choice')
         assert(field.timing and field.default~=nil and field.saved~=nil and field.status)

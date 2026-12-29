@@ -68,8 +68,11 @@ mp.register_script_message('show', function(text, seconds)
     timer = mp.add_timeout(duration, function()
         if stopping or revision ~= serial then return end
         timer = nil
+        mp.set_property_native(root .. 'message-lines', 0)
         render() -- Never resend or clear someone else's native OSD message.
     end)
+    local _, breaks = text:gsub('\n', '')
+    mp.set_property_native(root .. 'message-lines', 1 + breaks)
     render()
     mp.osd_message(text, duration)
 end)
@@ -86,6 +89,7 @@ mp.register_event('shutdown', function()
     stopping = true
     serial = serial + 1
     if timer then timer:kill(); timer = nil end
+    mp.set_property_native(root .. 'message-lines', 0)
     mp.set_property_native(root .. 'ready', false)
     release()
 end)
